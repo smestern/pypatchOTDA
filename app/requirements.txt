@@ -1,0 +1,12 @@
+streamlit
+pandas<2.0.0
+scikit-learn
+altair>=4.0
+numpy==1.26.4
+streamlit-tree-select
+umap-learn
+hiclass
+xgboost
+torch
+skada<=0.3.0
+git+https://github.com/smestern/pypatchOTDA.git
