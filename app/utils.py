@@ -2,6 +2,15 @@
 Thin re-export shim — all utilities now live in patchOTDA.utils.
 This file exists for backward compatibility with streamlit_app.py imports.
 """
+import sys
+from pathlib import Path
+
+# Use the patchOTDA package from this same checkout (the repo root), not the copy pip installed
+# from GitHub: Streamlit Cloud only reinstalls when requirements.txt changes, so the installed
+# copy can lag behind the app code. The pip install still provides the dependencies.
+_REPO_ROOT = str(Path(__file__).resolve().parents[1])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
 from patchOTDA import MMS_DATA
 from patchOTDA.utils import (
