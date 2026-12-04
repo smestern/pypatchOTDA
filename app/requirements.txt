@@ -1,8 +1,8 @@
 streamlit
-pandas<2.0.0
-scikit-learn
+pandas
+scikit-learn<1.8
 altair>=4.0
-numpy==1.26.4
+numpy
 streamlit-tree-select
 umap-learn
 hiclass
