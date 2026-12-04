@@ -2,6 +2,8 @@ pyproject.toml
 readme.md
 patchOTDA/CTKE_M1_ephys.csv
 patchOTDA/CTKE_M1_meta.csv
+patchOTDA/DANDI_ephys.csv
+patchOTDA/DANDI_meta.csv
 patchOTDA/Query1_ephys.csv
 patchOTDA/Query1_meta.csv
 patchOTDA/Query2_ephys.csv
@@ -15,6 +17,7 @@ patchOTDA/datasets.py
 patchOTDA/domainAdapt.py
 patchOTDA/loadNWB.py
 patchOTDA/mms_metadata.json
+patchOTDA/processUtils.py
 patchOTDA/utils.py
 patchOTDA.egg-info/PKG-INFO
 patchOTDA.egg-info/SOURCES.txt
@@ -58,4 +61,5 @@ patchOTDA/nn/uniood/templates/template_pool.py
 patchOTDA/nn/uniood/tools/___init__.py
 patchOTDA/nn/uniood/tools/utils.py
 tests/test_external.py
+tests/test_processUtils.py
 tests/test_tune.py

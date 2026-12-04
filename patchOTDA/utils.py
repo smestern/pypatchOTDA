@@ -60,9 +60,28 @@ except Exception:
 # Dataset name lists
 # ---------------------------------------------------------------------------
 
-EXAMPLE_DATA_ = ['Query1', 'Query2', 'Query3', 'CTKE_M1', 'VISp_Viewer']
+EXAMPLE_DATA_ = ['Query1', 'Query2', 'Query3', 'CTKE_M1', 'VISp_Viewer', 'DANDI']
 
-REF_DATA_ = ['CTKE_M1', 'VISp_Viewer']
+REF_DATA_ = ['CTKE_M1', 'VISp_Viewer', 'DANDI']
+
+# Label schemes each reference supports (from mms_metadata.json 'ref_config'). A scheme
+# ``S`` is a set of meta columns ``S_1``, ``S_2``, ``S_3`` (coarse -> fine), ``"unk"`` = missing.
+_LEGACY_SCHEMES = {'CTKE_M1': ['VISp_T'], 'VISp_Viewer': ['VISp_T', 'VISp_MET']}
+
+
+def ref_label_schemes(data):
+    """Return the label schemes usable for reference *data* (those with fitted encoders)."""
+    cfg = MMS_DATA.get('ref_config', {}).get(data, {})
+    schemes = cfg.get('label_schemes', _LEGACY_SCHEMES.get(data, []))
+    return [s for s in schemes if f'{s}_LE_1' in MMS_DATA.get(data, {})]
+
+
+def ref_embedding_cols(data):
+    """Return the stored 2D embedding columns of reference *data*'s meta, or None."""
+    cols = MMS_DATA.get('ref_config', {}).get(data, {}).get('embedding')
+    if cols and all(c in MMS_DATA[data]['meta'].columns for c in cols):
+        return list(cols)
+    return None
 
 # ---------------------------------------------------------------------------
 # Hierarchical label trees (built from MMS_DATA at import time)
@@ -148,37 +167,82 @@ def _build_t_nodes():
 
 
 def _build_label_encoders():
-    """Fit LabelEncoders for each reference dataset's hierarchical labels."""
+    """Fit LabelEncoders for each reference dataset's hierarchical label schemes.
+
+    For every scheme ``S`` listed for a reference (``ref_config`` in mms_metadata.json), adds
+    ``MMS_DATA[data]['S_LE_{1,2,3}']`` and integer columns ``meta['S_{1,2,3}_en']``.
+    """
     for data in REF_DATA_:
         if data not in MMS_DATA:
             continue
-        mms_temp = MMS_DATA[data]['meta']
+        meta = MMS_DATA[data]['meta']
+        schemes = MMS_DATA.get('ref_config', {}).get(data, {}).get(
+            'label_schemes', _LEGACY_SCHEMES.get(data, []))
 
-        if 'VISp Viewer MET type' in mms_temp.columns:
-            MMS_DATA[data]['meta']['VISp_MET_3'] = MMS_DATA[data]['meta']['VISp_MET_2']
-            mms_temp = MMS_DATA[data]['meta']
+        if 'VISp_MET' in schemes and 'VISp_MET_2' in meta.columns:
+            # MET types only have two meaningful levels
+            meta['VISp_MET_3'] = meta['VISp_MET_2']
+
+        for scheme in schemes:
+            if not all(f'{scheme}_{x}' in meta.columns for x in [1, 2, 3]):
+                logger.warning(f"{data}: label scheme {scheme} missing columns, skipped")
+                continue
             for x in [1, 2, 3]:
-                labels = mms_temp[f'VISp_MET_{x}'].fillna('unk').values
-                unique_labels = np.unique(labels)
+                labels = meta[f'{scheme}_{x}'].fillna('unk').astype(str).values
                 le = LabelEncoder()
-                le.fit(unique_labels)
-                MMS_DATA[data][f'VISp_MET_LE_{x}'] = le
-                MMS_DATA[data]['meta'][f'VISp_MET_{x}_en'] = le.transform(labels)
+                le.fit(np.unique(labels))
+                MMS_DATA[data][f'{scheme}_LE_{x}'] = le
+                meta[f'{scheme}_{x}_en'] = le.transform(labels)
 
-        if 'VISp Viewer T type' in mms_temp.columns:
-            for x in [1, 2, 3]:
-                labels = mms_temp[f'VISp_T_{x}'].fillna('unk').values
-                unique_labels = np.unique(labels)
-                le = LabelEncoder()
-                le.fit(unique_labels)
-                MMS_DATA[data][f'VISp_T_LE_{x}'] = le
-                MMS_DATA[data]['meta'][f'VISp_T_{x}_en'] = le.transform(labels)
 
+def _build_scheme_tree(scheme):
+    """Build a tree_select node list for *scheme* from its ``_1/_2/_3`` column values.
+
+    Node values are the exact column values, so a checked level-3 leaf matches
+    ``filter_MMS(data, f'{scheme}_3', ...)``. Values are kept unique across the tree.
+    """
+    nodes, seen = [], set()
+    for data in REF_DATA_:
+        if data not in MMS_DATA or f'{scheme}_3' not in MMS_DATA[data]['meta'].columns:
+            continue
+        meta = MMS_DATA[data]['meta']
+        cols = [f'{scheme}_{x}' for x in [1, 2, 3]]
+        paths = meta[cols].fillna('unk').astype(str).drop_duplicates().sort_values(cols)
+        for path in paths.itertuples(index=False):
+            if path[0] == 'unk':
+                continue
+            level = nodes
+            for value in path:
+                existing = next((n for n in level if n['value'] == value), None)
+                if existing is None:
+                    if value in seen:  # duplicate of an ancestor (e.g. level 3 == level 2)
+                        break
+                    existing = {'label': value, 'value': value, 'children': []}
+                    level.append(existing)
+                    seen.add(value)
+                level = existing['children']
+
+    def _prune(level):
+        for n in level:
+            if n['children']:
+                _prune(n['children'])
+            else:
+                del n['children']
+    _prune(nodes)
+    return nodes
 
 
 _build_met_nodes()
 _build_t_nodes()
 _build_label_encoders()
+
+# Tree for each label scheme, used by the app's reference filter. VISp_T / VISp_MET keep the
+# legacy hand-parsed trees.
+SCHEME_TREES = {'VISp_T': VISp_T_nodes, 'VISp_MET': VISp_MET_nodes}
+for _data in REF_DATA_:
+    for _scheme in ref_label_schemes(_data):
+        if _scheme not in SCHEME_TREES:
+            SCHEME_TREES[_scheme] = _build_scheme_tree(_scheme)
 
 # ---------------------------------------------------------------------------
 # Model registries
@@ -291,11 +355,14 @@ def not_select_by_col(df, cols):
 
 
 def filter_MMS(data, label_query, query):
-    """Return row indices of MMS_DATA[data] where *label_query* column contains any of query['checked']."""
+    """Return row indices of MMS_DATA[data] where *label_query* column contains any of query['checked'].
+
+    If *label_query* is not a column, all rows are returned (no filtering).
+    """
     mms_temp = MMS_DATA[data]['meta']
     selected_labels = query['checked']
     if label_query not in mms_temp.columns:
-        return None
+        return np.arange(len(mms_temp))
     labels = mms_temp[label_query].fillna('unk').values
     idx = np.nonzero([x in selected_labels for x in labels])[0]
     return idx

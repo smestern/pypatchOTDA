@@ -7,7 +7,7 @@ patchOTDA is a Python package for integrating patch-clamp electrophysiology data
 
 - **`patchOTDA/domainAdapt.py`** – Core module. Contains `PatchClampOTDA`, which extends sklearn's `BaseEstimator` and POT's `BaseTransport`. Follows `fit` / `transform` / `fit_transform` conventions. Also contains the `tune()` system (nevergrad-based hyperparameter optimization with joblib parallelism), error/distance functions (`gw_dist`, `rf_clf_dist`, etc.), and the `unbalancedFUGWTransporter` class.
 - **`patchOTDA/domain.py`** – Modified fork of `ot.da` with torch backend support and custom sinkhorn solvers (`sinkhorn_lpl1_mm`, `sinkhorn_l1l2_gl`). ~2600 lines; avoid unnecessary edits.
-- **`patchOTDA/datasets.py`** – Loads bundled `mms_data.pkl` (Allen Institute reference data). Access via `MMS_DATA` dict with keys like `'CTKE_M1'`, `'VISp_Viewer'`, `'joint_feats'`.
+- **`patchOTDA/datasets.py`** – Loads the bundled reference CSVs listed in `mms_metadata.json` (Allen Institute `CTKE_M1`, `VISp_Viewer`, the `DANDI` map, example queries). Access via `MMS_DATA` dict with keys like `'CTKE_M1'`, `'VISp_Viewer'`, `'DANDI'`, `'joint_feats'`, `'upload_feats'`, `'ref_config'`.
 - **`patchOTDA/loadNWB.py`** – NWB (Neurodata Without Borders) electrophysiology file loader using h5py. Returns `(dataX, dataY, dataC, dt)` arrays.
 - **`patchOTDA/external/skada.py`** – Wrapper around `skada` (scikit-adaptation) methods. Classes like `JDOT`, `JDOTC`, `EntropicOT` follow the same `fit`/`transform` pattern. Optional dependency.
 - **`patchOTDA/nn/uniOTtab.py`** – Neural-network-based DA (`UniOTtab`) adapting the UniOT method for tabular data. Marked unstable. Uses PyTorch.

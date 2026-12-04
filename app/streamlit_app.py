@@ -11,13 +11,15 @@ from sklearn.impute import SimpleImputer, KNNImputer
 from sklearn.pipeline import Pipeline
 from sklearn.linear_model import LogisticRegression 
 from sklearn.svm import SVC
+from sklearn.neighbors import KNeighborsRegressor
 from hiclass import LocalClassifierPerNode, LocalClassifierPerParentNode, LocalClassifierPerLevel
 #import XGBoost as xgb
 #other
 import altair as alt
+alt.data_transformers.disable_max_rows() #the DANDI reference has ~16k cells
 import time
 import zipfile
-from utils import MMS_DATA, USER_DATA, EXAMPLE_DATA_, REF_DATA_, VISp_MET_nodes, VISp_T_nodes, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col, HICLASS_METHOD, MODELS, CLASS_MODELS
+from utils import MMS_DATA, USER_DATA, EXAMPLE_DATA_, REF_DATA_, SCHEME_TREES, ref_label_schemes, ref_embedding_cols, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col, HICLASS_METHOD, MODELS, CLASS_MODELS
 import os
 from patchOTDA.external import skada
 from functools import partial
@@ -76,10 +78,10 @@ with st.sidebar:
         dataset_selected = 'User Data'
         USER_DATA[dataset_selected] = {}
         #split into ephys and meta
-        #df_ephys, df_meta = select_by_col(df, MMS_DATA['joint_feats']), not_select_by_col(df, MMS_DATA['joint_feats'])
+        #df_ephys, df_meta = select_by_col(df, MMS_DATA['upload_feats']), not_select_by_col(df, MMS_DATA['upload_feats'])
         USER_DATA[dataset_selected]['feat_matching'] = {}
         with st.expander('Feature Matching'):
-            for feature in MMS_DATA['joint_feats']:
+            for feature in MMS_DATA['upload_feats']:
                 if feature not in df.columns:  
                     USER_DATA[dataset_selected]['feat_matching'][feature] = st.selectbox(f"Select feature for {feature}", ['None', *df.columns])
                 else:
@@ -100,17 +102,12 @@ with st.sidebar:
     ref_data = MMS_DATA[ref_data_name]
     st.text('Select the reference labels for the label propagation')
     with st.expander('See labels'):  
-        if ref_data is not None:
-            if ref_data_name == 'CTKE_M1':
-                ref_labels = ['VISp_T']
-            else:
-                ref_labels = ['VISp_T', 'VISp_MET']
+        ref_labels = ref_label_schemes(ref_data_name)
         labels= st.selectbox('Refence Labels', ref_labels)
-        if labels == "VISp_T":
-            return_tree = tree_select(VISp_T_nodes, "all")
-        else:
-            #make a tree select
-            return_tree = tree_select(VISp_MET_nodes, "all")
+        n_labelled = int((ref_data['meta'][labels+"_1"].fillna('unk') != 'unk').sum())
+        st.caption(f"{n_labelled} of {len(ref_data['meta'])} reference cells have {labels} labels")
+        #make a tree select
+        return_tree = tree_select(SCHEME_TREES[labels], "all")
 
     st.subheader('2.2. Model Selection')
     model = st.selectbox('Select Domain Adaptation model', list(MODELS.keys()))
@@ -170,7 +167,7 @@ if run_model:
                 if value != 'None':
                     df.rename(columns={value: key}, inplace=True)
             #split into ephys and meta
-            df_ephys, df_meta = select_by_col(df, MMS_DATA['joint_feats']), not_select_by_col(df, MMS_DATA['joint_feats'])
+            df_ephys, df_meta = select_by_col(df, MMS_DATA['upload_feats']), not_select_by_col(df, MMS_DATA['upload_feats'])
             USER_DATA[dataset_selected] = {'ephys': df_ephys, 'meta': df_meta}
             st.write(df.head())
             st.write("User data loaded")
@@ -197,6 +194,12 @@ if run_model:
                 ref_data_ephys = ref_data_ephys.iloc[idx]
                 ref_data_meta = ref_data_meta.iloc[idx]
                 st.write("Reference data filtered")
+        #only train on reference cells that have a label in the chosen scheme
+        labelled = (ref_data_meta[labels+"_1"].fillna('unk') != 'unk').to_numpy()
+        if not labelled.all():
+            ref_data_ephys = ref_data_ephys[labelled]
+            ref_data_meta = ref_data_meta[labelled]
+            st.write(f"Using {labelled.sum()} reference cells with {labels} labels")
 
 
         st.write("Preparing data...")
@@ -314,9 +317,6 @@ if run_model:
         
         st.write(rf_results)
         st.write("Embedding data ...")
-    #embed the data using UMAP
-    umap_model = umap.UMAP(n_neighbors=30, min_dist=0.1, n_components=2, metric='euclidean', random_state=42)
-
     #stack the data back together
     Xt_scaled_full = MMS_DATA[ref_data_name]['pipeline'].transform(Xt)
     Yt_pred_full = hiclass.predict(Xt_scaled_full)
@@ -334,8 +334,20 @@ if run_model:
         Yt_pred_full[:,level] = le.inverse_transform(Yt_pred_full[:,level].astype(np.int32))
         Ys_pred_full[:,level] = le.inverse_transform(Ys_pred_full[:,level].astype(np.int32))
 
-    Xt_embedded = umap_model.fit_transform(Xt_scaled_full)
-    Xs_embedded = umap_model.transform(Xs_translated_full)
+    embedding_cols = ref_embedding_cols(ref_data_name)
+    if embedding_cols is not None:
+        #the reference ships a stored map: plot it as-is, and place the transported user cells
+        #on it by distance-weighted kNN regression in the (scaled) feature space
+        Xt_embedded = ref_data_meta[embedding_cols].to_numpy(dtype=float)
+        has_xy = np.isfinite(Xt_embedded).all(axis=1)
+        placer = KNeighborsRegressor(n_neighbors=15, weights='distance')
+        placer.fit(Xt_scaled_full[has_xy], Xt_embedded[has_xy])
+        Xs_embedded = placer.predict(Xs_translated_full)
+    else:
+        #embed the data using UMAP
+        umap_model = umap.UMAP(n_neighbors=30, min_dist=0.1, n_components=2, metric='euclidean', random_state=42)
+        Xt_embedded = umap_model.fit_transform(Xt_scaled_full)
+        Xs_embedded = umap_model.transform(Xs_translated_full)
     
     #plot the data
     st.write("Plotting data ...")
@@ -384,6 +396,8 @@ if run_model:
     joint_df_translated['label_level_2'] = np.hstack([Yt_pred_full[:,1], Ys_pred_full[:,1]])
     joint_df_translated['label_level_3'] = np.hstack([Yt_pred_full[:,2], Ys_pred_full[:,2]])
     joint_df_translated['label'] = joint_df_translated['label'].astype(str)
+    joint_df_translated['UMAP1'] = np.hstack([Xt_embedded[:,0], Xs_embedded[:,0]])
+    joint_df_translated['UMAP2'] = np.hstack([Xt_embedded[:,1], Xs_embedded[:,1]])
     st.download_button('Download Translated Data', joint_df_translated.to_csv(), 'translated_data.csv', 'text/csv')
 
 

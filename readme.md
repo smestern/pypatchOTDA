@@ -7,6 +7,38 @@ patchOTDA is a small python package that wraps several optimal transport based d
  
 End users are encouraged to check out the streamlit app: https://patchotda.streamlit.app/. This app allows you to integrate your dataset with a reference dataset from the Allen Institute. The app's source lives in the [`app/`](app/) folder of this repo.
 
+### Reference datasets
+
+`patchOTDA.datasets.MMS_DATA` bundles these datasets:
+
+| Name | Cells | Label schemes |
+|---|---|---|
+| `CTKE_M1` | 1,231 | `VISp_T` |
+| `VISp_Viewer` | 4,260 | `VISp_T`, `VISp_MET` |
+| `DANDI` | 15,869 | `DANDI_cluster`, `DANDI_species`, `CTKE_T`, `VISp_T`, `VISp_MET` |
+| `Query1`–`Query3` | | none (example data to map) |
+
+`DANDI` is the intracellular-ephys map built by the intraSPCA DANDI explorer. It contains long-square IPFX features for cells from 52 DANDI archive dandisets.
+- `DANDI_cluster` is the map's coarse cluster → fine cluster hierarchy.
+- `DANDI_species` is species → brain region → subregion.
+- `CTKE_T` and `VISp_T`/`VISp_MET` exist only for cells that also appear in `CTKE_M1` or `VISp_Viewer`:
+  - **CTKE_M1:** 1,228 cells, joined on cell ID.
+  - **VISp_Viewer:** 3,610 cells from dandiset 000020. These are matched by a feature fingerprint, because the NWB files carry no specimen ID.
+
+When `DANDI` is the reference, the app trains only on cells that have a label in the chosen scheme. It plots results on the stored DANDI UMAP and places user cells on it by kNN.
+
+**Adding a reference dataset**
+1. Write `NAME_ephys.csv` and `NAME_meta.csv` to `patchOTDA/`, both indexed by `Cell ID`.
+   - Ephys columns use the app's feature names, e.g. `AP width (ms)` (see `upload_feats` in `mms_metadata.json`).
+   - Each label scheme `S` needs meta columns `S_1`, `S_2` and `S_3`, coarse to fine, with `"unk"` for missing values. A two-level scheme repeats level 2 in `S_3`.
+2. Register the pair under `datasets` in `patchOTDA/mms_metadata.json`. Then add an entry under `ref_config` that lists its `label_schemes` and, optionally, the `embedding` columns of a stored 2D map.
+3. Add the name to `REF_DATA_` (and to `EXAMPLE_DATA_` if it should also be mappable) in `patchOTDA/utils.py`.
+
+[`scripts/build_dandi_reference.py`](scripts/build_dandi_reference.py) is a worked example. It regenerates the DANDI files from the explorer's `all_new.csv`:
+```
+python scripts/build_dandi_reference.py path/to/intraSPCA_DANDI_explorer/all_new.csv
+```
+
 
 ## Quickstart
 

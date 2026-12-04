@@ -7,6 +7,18 @@
         "Resting membrane potential (mV)",
         "Sag ratio"
     ],
+    "upload_feats": [
+        "AP amplitude (mV)",
+        "AP width (ms)",
+        "Input resistance (M\u03a9)",
+        "Rebound APs (number)",
+        "Resting membrane potential (mV)",
+        "Sag ratio",
+        "AP threshold (mV)",
+        "Upstroke/downstroke ratio (long square)",
+        "F I curve slope",
+        "Rheobase (pA)"
+    ],
     "datasets": {
         "CTKE_M1": {
             "ephys": "CTKE_M1_ephys.csv",
@@ -27,6 +39,36 @@
         "Query3": {
             "ephys": "Query3_ephys.csv",
             "meta": "Query3_meta.csv"
+        },
+        "DANDI": {
+            "ephys": "DANDI_ephys.csv",
+            "meta": "DANDI_meta.csv"
+        }
+    },
+    "ref_config": {
+        "CTKE_M1": {
+            "label_schemes": [
+                "VISp_T"
+            ]
+        },
+        "VISp_Viewer": {
+            "label_schemes": [
+                "VISp_T",
+                "VISp_MET"
+            ]
+        },
+        "DANDI": {
+            "label_schemes": [
+                "DANDI_cluster",
+                "DANDI_species",
+                "CTKE_T",
+                "VISp_T",
+                "VISp_MET"
+            ],
+            "embedding": [
+                "umap X",
+                "umap Y"
+            ]
         }
     }
 }
