@@ -5,7 +5,7 @@ The aim of this package is to facilitate the integration of patch clamp electrop
 
 patchOTDA is a small python package that wraps several optimal transport based domain adaptation packages. The package aims to help intermediate users integrate two datasets by following simple OOP conventions.  
  
-End users are encouraged to check out the streamlit app: https://patchotda.streamlit.app/. This app allows you to integrate your dataset with a reference dataset from the Allen Institute.
+End users are encouraged to check out the streamlit app: https://patchotda.streamlit.app/. This app allows you to integrate your dataset with a reference dataset from the Allen Institute. The app's source lives in the [`app/`](app/) folder of this repo.
 
 
 ## Quickstart
