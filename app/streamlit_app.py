@@ -19,7 +19,9 @@ import altair as alt
 alt.data_transformers.disable_max_rows() #the DANDI reference has ~16k cells
 import time
 import zipfile
-from utils import MMS_DATA, USER_DATA, EXAMPLE_DATA_, REF_DATA_, SCHEME_TREES, ref_label_schemes, ref_embedding_cols, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col, HICLASS_METHOD, MODELS, CLASS_MODELS, suggest_feature_matches, duplicate_matches, mapped_rows, apply_feature_matches, stratified_subsample_idx
+from utils import MMS_DATA, USER_DATA, EXAMPLE_DATA_, REF_DATA_, SCHEME_TREES, \
+ref_label_schemes, ref_embedding_cols, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col,\
+HICLASS_METHOD, MODELS, CLASS_MODELS, suggest_feature_matches, duplicate_matches, mapped_rows, apply_feature_matches, stratified_subsample_idx
 import os
 from patchOTDA.external import skada
 from functools import partial

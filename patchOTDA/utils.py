@@ -287,6 +287,11 @@ MODELS = {
         },
         'Description': '',
     },
+    'No Transport - Baseline': {
+        'model': None,
+        'params': {},
+        'Description': '',
+    }
 }
 
 if _skada is not None and hasattr(_skada, 'JDOTC'):

@@ -1,0 +1,33 @@
+name: patchotda
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - numpy
+  - scipy
+  - pandas
+  - matplotlib
+  - scikit-learn<1.8   # skada<=0.3 JDOTC passes multi_class=, removed in sklearn 1.8
+  - joblib
+  - h5py
+  - pot
+  - tqdm
+  - pillow
+  - pytest
+  - ipykernel
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cpu
+      - torch
+      - nevergrad
+      - skada<=0.3
+      - umap-learn
+      - unbalancedgw
+      # streamlit app (app/requirements.txt)
+      - streamlit
+      - altair>=4.0
+      - streamlit-tree-select
+      - hiclass
+      - xgboost
+      # this repo, editable
+      - -e .
