@@ -848,7 +848,7 @@ class unbalancedFUGWTransporter(BaseTransport):
 class dummyTransporter(BaseTransport):
     def __init__(self):
         pass
-    def fit(self, Xs, ys, Xt, yt):
+    def fit(self, Xs, ys=None, Xt=None, yt=None):
         self.Xs = Xs
         self.ys = ys
         self.Xt = Xt
