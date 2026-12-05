@@ -68,7 +68,39 @@
             "embedding": [
                 "umap X",
                 "umap Y"
-            ]
+            ],
+            "traces": {
+                "base_url": "https://smestern.com/intraDANDI_explorer/data/traces/",
+                "overrides": {
+                    "000117": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001359": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001454": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001455": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001464": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001465": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001538": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001544": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001545": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001625": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001626": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001746": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001748": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001753": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001776": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001855": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001856": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001858": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001893": "https://smestern.github.io/dandi_explorer_traces/",
+                    "001938": "https://smestern.github.io/dandi_explorer_traces/",
+                    "002018": "https://smestern.github.io/dandi_explorer_traces/",
+                    "002029": "https://smestern.github.io/dandi_explorer_traces/"
+                },
+                "images": {
+                    "Trace": ".svg",
+                    "FI curve": "_FI.svg"
+                }
+            },
+            "default_model": "No Transport - Baseline"
         }
     }
 }

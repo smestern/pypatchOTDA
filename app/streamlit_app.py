@@ -20,9 +20,11 @@ alt.data_transformers.disable_max_rows() #the DANDI reference has ~16k cells
 import time
 import zipfile
 from utils import MMS_DATA, USER_DATA, EXAMPLE_DATA_, REF_DATA_, SCHEME_TREES, \
-ref_label_schemes, ref_embedding_cols, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col,\
+ref_label_schemes, ref_embedding_cols, ref_default_model, ref_trace_urls, nearest_reference, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col,\
 HICLASS_METHOD, MODELS, CLASS_MODELS, suggest_feature_matches, duplicate_matches, mapped_rows, apply_feature_matches, stratified_subsample_idx
 import os
+from concurrent.futures import ThreadPoolExecutor
+import requests
 from patchOTDA.external import skada
 from functools import partial
 import ot.da
@@ -114,7 +116,9 @@ with st.sidebar:
         return_tree = tree_select(SCHEME_TREES[labels], "all")
 
     st.subheader('2.2. Model Selection')
-    model = st.selectbox('Select Domain Adaptation model', list(MODELS.keys()))
+    #keyed by reference so its preferred default (e.g. no transport for DANDI) applies on switching
+    model = st.selectbox('Select Domain Adaptation model', list(MODELS.keys()),
+                         index=ref_default_model(ref_data_name, MODELS), key=f'da_model::{ref_data_name}')
     model_params = MODELS[model]['params']
     class_model = st.selectbox('Select Classifier model', list(CLASS_MODELS.keys()))
     class_model_params = CLASS_MODELS[class_model]['params'].copy()
@@ -230,6 +234,147 @@ if uploaded_file is not None:
             st.dataframe(check, hide_index=True)
             st.caption('Rows marked "yes" differ from the reference median by more than 10×. Adjust the scale if '
                        'the units differ.')
+
+
+# ---------------------------------------------------------------------------
+# Results: kept in st.session_state so they survive reruns (clicks, sliders, downloads)
+# ---------------------------------------------------------------------------
+MAX_NEIGHBOURS = 20
+REF_INFO_COLS = ['dandiset label', 'species', 'brain_region', 'brain_subregion']
+
+
+def unique_str_ids(index):
+    """Cell IDs as strings, with repeats made unique (the cell picker needs unique options)."""
+    seen, out = {}, []
+    for v in map(str, index):
+        n = seen.get(v, 0)
+        seen[v] = n + 1
+        out.append(v if n == 0 else f"{v} ({n + 1})")
+    return out
+
+
+def short_id(cell_id):
+    """'000020/sub-x/file.nwb' -> '000020 / file.nwb'; other IDs unchanged."""
+    parts = str(cell_id).split('/')
+    return f"{parts[0]} / {parts[-1]}" if len(parts) > 1 else str(cell_id)
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def urls_available(urls):
+    """Which of *urls* (a tuple) respond OK to a HEAD request; checked in parallel and cached."""
+    def ok(url):
+        try:
+            return requests.head(url, allow_redirects=True, timeout=5).ok
+        except requests.RequestException:
+            return False
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        return dict(zip(urls, ex.map(ok, urls)))
+
+
+def _clicked_cell():
+    """The user cell last clicked on the map, if any."""
+    try:
+        points = st.session_state['map']['selection']['pick']
+    except (KeyError, TypeError):
+        return None
+    return points[0].get('cell_id') if points else None
+
+
+def render_map(res, cell, nbr_idx):
+    ref_df = pd.DataFrame({'UMAP1': res['Xt_embedded'][:, 0], 'UMAP2': res['Xt_embedded'][:, 1],
+                           'label': res['Yt_pred'][:, 0], 'dataset': 'Reference', 'cell_id': res['ref_ids']})
+    user_df = pd.DataFrame({'UMAP1': res['Xs_embedded'][:, 0], 'UMAP2': res['Xs_embedded'][:, 1],
+                            'label': res['Ys_pred'][:, 0], 'dataset': 'User', 'cell_id': res['user_ids']})
+    i = res['user_pos'][cell]
+    hl_df = pd.concat([user_df.iloc[[i]].assign(role='Selected cell'),
+                       ref_df.iloc[nbr_idx].assign(role='Nearest reference cells')])
+    xy = dict(x=alt.X('UMAP1:Q', title='UMAP1'), y=alt.Y('UMAP2:Q', title='UMAP2'))
+    tooltip = ['dataset', 'label', 'cell_id']
+    pick = alt.selection_point(name='pick', fields=['cell_id'], on='click')
+    zoom = alt.selection_interval(bind='scales')
+    ref_layer = (alt.Chart(ref_df).mark_circle(size=14, opacity=0.5)
+                 .encode(**xy, color=alt.Color('label:N', title='Predicted label'), tooltip=tooltip)
+                 .add_params(zoom))
+    user_layer = (alt.Chart(user_df).mark_point(shape='triangle', filled=True, size=70, opacity=0.9)
+                  .encode(**xy, color='label:N', tooltip=tooltip).add_params(pick))
+    hl_layer = (alt.Chart(hl_df).mark_point(size=260, filled=False, strokeWidth=2.5)
+                .encode(**xy, tooltip=tooltip + ['role'],
+                        stroke=alt.Stroke('role:N', title='Highlight',
+                                          scale=alt.Scale(domain=['Selected cell', 'Nearest reference cells'],
+                                                          range=['black', 'red']))))
+    st.altair_chart(alt.layer(ref_layer, user_layer, hl_layer), width='stretch',
+                    on_select='rerun', selection_mode='pick', key='map')
+    st.caption('Triangles are your cells, circles the reference. Click one of your cells to inspect it; '
+               'scroll to zoom, drag to pan.')
+
+
+def render_neighbours(res, cell, k):
+    i = res['user_pos'][cell]
+    nbr_idx, nbr_dist = res['nn_idx'][i, :k], res['nn_dist'][i, :k]
+    labels = res['labels']
+    st.markdown(f"**{cell}**: predicted {labels} " + ' › '.join(dict.fromkeys(map(str, res['Ys_pred'][i]))))
+
+    #feature comparison, all in reference units
+    comp = pd.DataFrame({'Your cell': res['Xs'][i]}, index=res['features'])
+    if res['transported']:
+        comp['Your cell (transported)'] = res['Xs_transported_units'][i]
+    for n, r in enumerate(nbr_idx):
+        comp[f"#{n + 1} {short_id(res['ref_ids'][r])}"] = res['Xt'][r]
+    dist_row = pd.DataFrame([[np.nan] * (comp.shape[1] - k) + list(nbr_dist)],
+                            columns=comp.columns, index=['Feature-space distance'])
+    st.markdown('**Feature comparison**')
+    st.dataframe(pd.concat([comp, dist_row]).round(3))
+    st.caption('Distances are measured on the scaled features' +
+               (' after domain adaptation.' if res['transported'] else '.'))
+
+    #one card per neighbour, with its trace images when the reference has them
+    urls = {r: ref_trace_urls(res['ref'], res['ref_ids'][r]) for r in nbr_idx}
+    ok = urls_available(tuple(u for d in urls.values() if d for u in d.values()))
+    for n, (r, d) in enumerate(zip(nbr_idx, nbr_dist)):
+        info = res['ref_info'].iloc[r]
+        with st.container(border=True):
+            facts = [str(info[c]) for c in REF_INFO_COLS if c in info.index and pd.notna(info[c])]
+            known = [str(info[f'{labels}_{x}']) for x in (1, 2) if str(info[f'{labels}_{x}']) != 'unk']
+            st.markdown(f"**#{n + 1}** `{short_id(res['ref_ids'][r])}` · distance {d:.3f}")
+            st.caption(' · '.join(facts + ([f"{labels}: " + ' › '.join(dict.fromkeys(known))] if known else [])))
+            if urls[r]:
+                cols = st.columns([2, 1.3])
+                for col, (title, url) in zip(cols, urls[r].items()):
+                    if ok.get(url):
+                        col.image(url, caption=title)
+                    else:
+                        col.caption(f'{title} not available')
+
+
+def render_results(res):
+    st.header('4. Results')
+    st.markdown('**Classifier accuracy on the reference split**')
+    st.write(res['rf_results'])
+
+    user_ids = res['user_ids']
+    #a new click on the map selects that cell in the picker; otherwise the picker keeps its value
+    clicked = _clicked_cell()
+    if clicked in res['user_pos'] and clicked != st.session_state.get('_last_map_click'):
+        st.session_state['inspect_cell'] = clicked
+    st.session_state['_last_map_click'] = clicked
+    if st.session_state.get('inspect_cell') not in res['user_pos']:
+        st.session_state['inspect_cell'] = user_ids[0]
+
+    c1, c2 = st.columns([3, 1])
+    cell = c1.selectbox('Inspect one of your cells', user_ids, key='inspect_cell')
+    k = c2.slider('Nearest reference cells', 1, min(MAX_NEIGHBOURS, res['nn_idx'].shape[1]), 5,
+                  key='n_neighbours')
+
+    render_map(res, cell, res['nn_idx'][res['user_pos'][cell], :k])
+    st.subheader('Nearest reference cells')
+    render_neighbours(res, cell, k)
+
+    st.subheader('Downloads')
+    st.download_button('Download Query Data', res['query_data'].to_csv(), 'query_data.csv', 'text/csv')
+    st.download_button('Download Joint Data', res['joint_df'].to_csv(), 'joint_data.csv', 'text/csv')
+    st.download_button('Download Translated Data', res['joint_df_translated'].to_csv(), 'translated_data.csv',
+                       'text/csv')
+
 
 # Initiate the model building process
 if run_model:
@@ -406,16 +551,12 @@ if run_model:
         st.write("Embedding data ...")
     #stack the data back together
     Xt_scaled_full = MMS_DATA[ref_data_name]['pipeline'].transform(Xt)
-    Yt_pred_full = hiclass.predict(Xt_scaled_full)
-    Yt_pred_full = np.array(Yt_pred_full)
+    Yt_pred_full = np.array(hiclass.predict(Xt_scaled_full))
 
     Xs_translated_full = model.transform(USER_DATA[dataset_selected]['pipeline'].transform(Xs))
-    Ys_pred_full = hiclass.predict(Xs_translated_full)
-    Ys_pred_full = np.array(Ys_pred_full)
+    Ys_pred_full = np.array(hiclass.predict(Xs_translated_full))
 
     #label encode them back
-    y_pred_full_str = np.full(Yt_pred_full.shape, 'unk')
-    Ys_pred_full_str = np.full(Ys_pred_full.shape, 'unk')
     for level in [0,1,2]:
         le = MMS_DATA[ref_data_name][f'{labels}_LE_{level+1}']
         Yt_pred_full[:,level] = le.inverse_transform(Yt_pred_full[:,level].astype(np.int32))
@@ -435,32 +576,13 @@ if run_model:
         umap_model = umap.UMAP(n_neighbors=30, min_dist=0.1, n_components=2, metric='euclidean', random_state=42)
         Xt_embedded = umap_model.fit_transform(Xt_scaled_full)
         Xs_embedded = umap_model.transform(Xs_translated_full)
-    
-    #plot the data
-    st.write("Plotting data ...")
-    plot_data = pd.DataFrame(np.vstack([Xs_embedded, Xt_embedded]), columns=['UMAP1', 'UMAP2'])
-    plot_data['label'] = np.hstack([Ys_pred_full[:, 0], Yt_pred_full[:, 0]])
-    plot_data['dataset'] = np.hstack([np.full(Xs_embedded.shape[0], 'User'), np.full(Xt_embedded.shape[0], 'Reference')])
-    chart = (
-        alt.Chart(plot_data)
-        .mark_circle()
-        .encode(x="UMAP1", y="UMAP2", shape="dataset", size='dataset', color="label", tooltip=["dataset", "label"])
-        )
 
-    st.altair_chart(chart, use_container_width=True)
-    #prepare query data for the user
-    st.write("Preparing data for export ...")
+    #prepare the exports
     query_data = pd.DataFrame(Xs, columns=common_features, index=USER_DATA[dataset_selected]['ephys'].index)
     query_data['label_level_1'] = Ys_pred_full[:,0]
     query_data['label_level_2'] = Ys_pred_full[:,1]
     query_data['label_level_3'] = Ys_pred_full[:,2]
-        
-    #save the data
-    st.write("Saving data ...")
-    #give the user the data
-    st.download_button('Download Query Data', query_data.to_csv(), 'query_data.csv', 'text/csv')
 
-    #make a joint df
     joint_df = pd.DataFrame(np.vstack([Xt, Xs]), columns=common_features, index=np.hstack([ref_data_ephys.index, USER_DATA[dataset_selected]['ephys'].index]))
     joint_df['label'] = np.hstack([Yt[:,0], Ys_pred_full[:,0]])
     joint_df['dataset'] = np.hstack([np.full(Xt.shape[0], 'Reference'), np.full(Xs.shape[0], 'User')])
@@ -470,9 +592,7 @@ if run_model:
     joint_df['label'] = joint_df['label'].astype(str)
     joint_df['UMAP1'] = np.hstack([Xt_embedded[:,0], Xs_embedded[:,0]])
     joint_df['UMAP2'] = np.hstack([Xt_embedded[:,1], Xs_embedded[:,1]])
-    st.download_button('Download Joint Data', joint_df.to_csv(), 'joint_data.csv', 'text/csv')
 
-        
     #make a joint df of the translated data
     Xt_scaled_inverted = MMS_DATA[ref_data_name]['pipeline']['scaler'].inverse_transform(Xt_scaled_full)
     Xs_scaled_inverted = USER_DATA[dataset_selected]['pipeline']['scaler'].inverse_transform(Xs_translated_full)
@@ -485,10 +605,30 @@ if run_model:
     joint_df_translated['label'] = joint_df_translated['label'].astype(str)
     joint_df_translated['UMAP1'] = np.hstack([Xt_embedded[:,0], Xs_embedded[:,0]])
     joint_df_translated['UMAP2'] = np.hstack([Xt_embedded[:,1], Xs_embedded[:,1]])
-    st.download_button('Download Translated Data', joint_df_translated.to_csv(), 'translated_data.csv', 'text/csv')
 
+    #nearest reference cells of every user cell, in the space the classifier sees
+    nn_idx, nn_dist = nearest_reference(Xt_scaled_full, Xs_translated_full, MAX_NEIGHBOURS)
+    user_ids = unique_str_ids(USER_DATA[dataset_selected]['ephys'].index)
+    ref_info_cols = [c for c in REF_INFO_COLS if c in ref_data_meta.columns] + [f'{labels}_{x}' for x in (1, 2)]
+    st.session_state['results'] = {
+        'ref': ref_data_name, 'labels': labels, 'features': list(common_features),
+        'transported': model.__class__.__name__ != 'dummyTransporter',
+        'user_ids': user_ids, 'user_pos': {c: n for n, c in enumerate(user_ids)},
+        'ref_ids': [str(c) for c in ref_data_ephys.index],
+        'ref_info': ref_data_meta[ref_info_cols].reset_index(drop=True),
+        'Xs': Xs, 'Xt': Xt,
+        #transported user cells back in reference units (they live in the reference's scaled space)
+        'Xs_transported_units': MMS_DATA[ref_data_name]['pipeline']['scaler'].inverse_transform(Xs_translated_full),
+        'Xs_embedded': Xs_embedded, 'Xt_embedded': Xt_embedded,
+        'Ys_pred': Ys_pred_full, 'Yt_pred': Yt_pred_full,
+        'nn_idx': nn_idx, 'nn_dist': nn_dist,
+        'rf_results': rf_results, 'query_data': query_data, 'joint_df': joint_df,
+        'joint_df_translated': joint_df_translated,
+    }
+    status.update(label="Done", state="complete", expanded=False)
 
-    status.update(label="Status", state="complete", expanded=False)
+if 'results' in st.session_state:
+    render_results(st.session_state['results'])
 
 
 

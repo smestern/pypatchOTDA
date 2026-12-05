@@ -25,7 +25,13 @@ End users are encouraged to check out the streamlit app: https://patchotda.strea
   - **CTKE_M1:** 1,228 cells, joined on cell ID.
   - **VISp_Viewer:** 3,610 cells from dandiset 000020. These are matched by a feature fingerprint, because the NWB files carry no specimen ID.
 
-When `DANDI` is the reference, the app trains only on cells that have a label in the chosen scheme. It plots results on the stored DANDI UMAP and places user cells on it by kNN.
+When `DANDI` is the reference, the app trains only on cells that have a label in the chosen scheme. It plots results on the stored DANDI UMAP and places user cells on it by kNN. Domain adaptation defaults to `No Transport - Baseline`, because the DANDI map usually needs no correction (`default_model` in `ref_config`).
+
+**Nearest reference cells.** After a run, click one of your cells on the map, or pick it from the dropdown. The app then lists its k nearest reference cells. Distance is measured on the scaled features, after domain adaptation if one was used. The app shows:
+- a table comparing your cell's features with each neighbour's, in the reference units;
+- for `DANDI`, each neighbour's step trace and FI curve, loaded from the [intraDANDI explorer](https://smestern.com/intraDANDI_explorer/).
+
+The image locations are in `ref_config.DANDI.traces`. The build script copies them from the explorer's `assets/data.js`.
 
 **Adding a reference dataset**
 1. Write `NAME_ephys.csv` and `NAME_meta.csv` to `patchOTDA/`, both indexed by `Cell ID`.
@@ -34,7 +40,7 @@ When `DANDI` is the reference, the app trains only on cells that have a label in
 2. Register the pair under `datasets` in `patchOTDA/mms_metadata.json`. Then add an entry under `ref_config` that lists its `label_schemes` and, optionally, the `embedding` columns of a stored 2D map.
 3. Add the name to `REF_DATA_` (and to `EXAMPLE_DATA_` if it should also be mappable) in `patchOTDA/utils.py`.
 
-[`scripts/build_dandi_reference.py`](scripts/build_dandi_reference.py) is a worked example. It regenerates the DANDI files from the explorer's `all_new.csv`:
+[`scripts/build_dandi_reference.py`](scripts/build_dandi_reference.py) is a worked example. It regenerates the DANDI files and the trace-image config from the explorer checkout (`all_new.csv` and `assets/data.js`):
 ```
 python scripts/build_dandi_reference.py path/to/intraSPCA_DANDI_explorer/all_new.csv
 ```

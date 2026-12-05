@@ -6,6 +6,7 @@ construction, outlier detection, and pre-built model/classifier registries.
 """
 
 import logging
+from urllib.parse import quote
 
 import numpy as np
 import ot
@@ -15,6 +16,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.ensemble import RandomForestClassifier, IsolationForest
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import SVC
+from sklearn.neighbors import NearestNeighbors
 
 from .datasets import MMS_DATA
 from .feature_matching import (  # noqa: F401  (re-exported for the app)
@@ -92,6 +94,43 @@ def ref_embedding_cols(data):
     if cols and all(c in MMS_DATA[data]['meta'].columns for c in cols):
         return list(cols)
     return None
+
+
+def ref_default_model(data, model_names):
+    """Index in *model_names* of reference *data*'s preferred domain-adaptation model (else 0).
+
+    Set per reference with ``ref_config[data]['default_model']`` in mms_metadata.json.
+    """
+    name = MMS_DATA.get('ref_config', {}).get(data, {}).get('default_model')
+    model_names = list(model_names)
+    return model_names.index(name) if name in model_names else 0
+
+
+def ref_trace_urls(data, cell_id):
+    """Return ``{label: url}`` of the trace images of reference cell *cell_id*, or None.
+
+    Uses ``ref_config[data]['traces']`` (written by scripts/build_dandi_reference.py from the
+    intraDANDI explorer): ``url = base + cell_id + suffix``, where ``base`` is the dandiset's
+    entry in ``overrides`` (dandiset = the part of the ID before the first ``/``) or ``base_url``.
+    """
+    cfg = MMS_DATA.get('ref_config', {}).get(data, {}).get('traces')
+    if not cfg:
+        return None
+    cell_id = str(cell_id)
+    base = cfg.get('overrides', {}).get(cell_id.split('/')[0], cfg['base_url'])
+    path = quote(cell_id, safe='/')
+    return {label: base + path + suffix for label, suffix in cfg['images'].items()}
+
+
+def nearest_reference(X_ref, X_query, k):
+    """Return ``(idx, dist)``, each ``(n_query, k)``: the *k* nearest rows of *X_ref* per query row.
+
+    Euclidean distance; neighbours are sorted nearest first.
+    """
+    k = min(int(k), len(X_ref))
+    nn = NearestNeighbors(n_neighbors=k).fit(X_ref)
+    dist, idx = nn.kneighbors(np.atleast_2d(X_query))
+    return idx, dist
 
 # ---------------------------------------------------------------------------
 # Hierarchical label trees (built from MMS_DATA at import time)

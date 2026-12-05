@@ -21,7 +21,9 @@ Usage::
     python scripts/build_dandi_reference.py ../intraSPCA_DANDI_explorer/all_new.csv
 """
 import argparse
+import json
 from pathlib import Path
+from urllib.parse import urljoin
 
 import numpy as np
 import pandas as pd
@@ -152,6 +154,27 @@ def unit_check(ephys):
     print(pd.DataFrame(rows).set_index("feature").round(3).to_string())
 
 
+def write_trace_config(explorer_dir, site_url, metadata_path):
+    """Copy the explorer's trace-image locations into ref_config.DANDI.traces.
+
+    The explorer (``index.html`` ``traceUrl()``) serves ``base + <Cell ID> + suffix``, where
+    ``base`` is ``trace_base_url`` unless the dandiset is listed in ``trace_base_overrides``.
+    """
+    data_js = Path(explorer_dir) / "assets" / "data.js"
+    line = data_js.read_text().splitlines()[0]  # 'var webviz_cfg = {...}'
+    cfg = json.loads(line[line.index("{"):].rstrip().rstrip(";"))
+    traces = {
+        "base_url": urljoin(site_url, cfg["trace_base_url"]),
+        "overrides": {k: urljoin(site_url, v) for k, v in sorted(cfg["trace_base_overrides"].items())},
+        "images": {"Trace": ".svg", "FI curve": "_FI.svg"},
+    }
+    meta = json.loads(Path(metadata_path).read_text())
+    meta.setdefault("ref_config", {}).setdefault("DANDI", {})["traces"] = traces
+    Path(metadata_path).write_text(json.dumps(meta, indent=4) + "\n")
+    print(f"Trace images: {traces['base_url']} ({len(traces['overrides'])} dandisets overridden), "
+          f"written to {metadata_path}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -161,6 +184,11 @@ def main():
                    help="max fingerprint distance for a VISp match (default 1.0)")
     p.add_argument("--visp-ratio", type=float, default=0.5,
                    help="nearest must be < ratio * second-nearest distance (default 0.5)")
+    p.add_argument("--explorer-dir", type=Path, default=None,
+                   help="intraSPCA_DANDI_explorer checkout, for the trace-image locations in "
+                        "assets/data.js (default: the folder holding all_new.csv)")
+    p.add_argument("--site-url", default="https://smestern.com/intraDANDI_explorer/",
+                   help="where the explorer is hosted; relative trace paths are resolved against it")
     args = p.parse_args()
 
     df = pd.read_csv(args.all_new_csv, index_col=0, low_memory=False)
@@ -178,6 +206,12 @@ def main():
     ephys.to_csv(args.out_dir / "DANDI_ephys.csv")
     meta.to_csv(args.out_dir / "DANDI_meta.csv")
     print(f"\nWrote {args.out_dir / 'DANDI_ephys.csv'} and {args.out_dir / 'DANDI_meta.csv'}")
+
+    explorer_dir = args.explorer_dir or args.all_new_csv.resolve().parent
+    if (explorer_dir / "assets" / "data.js").exists():
+        write_trace_config(explorer_dir, args.site_url, args.out_dir / "mms_metadata.json")
+    else:
+        print(f"No {explorer_dir / 'assets' / 'data.js'}: trace-image config left unchanged")
 
 
 if __name__ == "__main__":

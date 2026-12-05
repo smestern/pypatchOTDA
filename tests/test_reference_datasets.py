@@ -72,3 +72,43 @@ def test_stratified_subsample_idx():
     assert counts['a'] == 90 and counts['b'] == 9 and counts['c'] == 1  # proportional, rare class kept
     assert np.array_equal(idx, utils.stratified_subsample_idx(y, 100, random_state=0))  # reproducible
     assert np.array_equal(utils.stratified_subsample_idx(y, 5000), np.arange(len(y)))  # no cap needed
+
+
+def test_ref_trace_urls():
+    cfg = MMS_DATA['ref_config']['DANDI']['traces']
+    ids = MMS_DATA['DANDI']['meta'].index.astype(str)
+    dandisets = ids.str.split('/').str[0]
+    override_id = ids[dandisets.isin(list(cfg['overrides']))][0]
+    plain_id = ids[~dandisets.isin(list(cfg['overrides']))][0]
+
+    urls = utils.ref_trace_urls('DANDI', override_id)
+    assert set(urls) == {'Trace', 'FI curve'}
+    assert urls['Trace'] == cfg['overrides'][override_id.split('/')[0]] + override_id + '.svg'
+    assert urls['FI curve'].endswith(override_id + '_FI.svg')
+    assert utils.ref_trace_urls('DANDI', plain_id)['Trace'] == cfg['base_url'] + plain_id + '.svg'
+    assert utils.ref_trace_urls('CTKE_M1', 'anything') is None
+    assert utils.ref_trace_urls('DANDI', '000008/a b.nwb')['Trace'].endswith('000008/a%20b.nwb.svg')
+
+
+def test_every_dandi_cell_has_trace_urls():
+    for cell_id in MMS_DATA['DANDI']['meta'].index[::500]:
+        urls = utils.ref_trace_urls('DANDI', cell_id)
+        assert all(u.startswith('https://') for u in urls.values())
+
+
+def test_nearest_reference():
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(200, 4))
+    idx, dist = utils.nearest_reference(X, X[:10], 5)
+    assert idx.shape == dist.shape == (10, 5)
+    assert (idx[:, 0] == np.arange(10)).all() and np.allclose(dist[:, 0], 0)
+    assert (np.diff(dist, axis=1) >= 0).all()
+    idx, _ = utils.nearest_reference(X[:3], X[:1], 20)  # k capped at the reference size
+    assert idx.shape == (1, 3)
+
+
+def test_ref_default_model():
+    names = list(utils.MODELS)
+    assert names[utils.ref_default_model('DANDI', names)] == 'No Transport - Baseline'
+    assert utils.ref_default_model('CTKE_M1', names) == 0
+    assert utils.ref_default_model('DANDI', ['a', 'b']) == 0
