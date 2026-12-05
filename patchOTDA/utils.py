@@ -17,6 +17,15 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.svm import SVC
 
 from .datasets import MMS_DATA
+from .feature_matching import (  # noqa: F401  (re-exported for the app)
+    FEATURE_SYNONYMS,
+    suggest_feature_matches,
+    suggest_unit_scale,
+    suggest_data_scale,
+    duplicate_matches,
+    mapped_rows,
+    apply_feature_matches,
+)
 
 logger = logging.getLogger(__name__)
 

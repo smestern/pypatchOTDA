@@ -6,7 +6,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import mean_squared_error, r2_score, accuracy_score
 from sklearn.model_selection import GridSearchCV
-from sklearn.preprocessing import LabelEncoder, MinMaxScaler, StandardScaler
+from sklearn.preprocessing import LabelEncoder, MinMaxScaler, StandardScaler, RobustScaler
 from sklearn.impute import SimpleImputer, KNNImputer
 from sklearn.pipeline import Pipeline
 from sklearn.linear_model import LogisticRegression 
@@ -19,7 +19,7 @@ import altair as alt
 alt.data_transformers.disable_max_rows() #the DANDI reference has ~16k cells
 import time
 import zipfile
-from utils import MMS_DATA, USER_DATA, EXAMPLE_DATA_, REF_DATA_, SCHEME_TREES, ref_label_schemes, ref_embedding_cols, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col, HICLASS_METHOD, MODELS, CLASS_MODELS
+from utils import MMS_DATA, USER_DATA, EXAMPLE_DATA_, REF_DATA_, SCHEME_TREES, ref_label_schemes, ref_embedding_cols, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col, HICLASS_METHOD, MODELS, CLASS_MODELS, suggest_feature_matches, duplicate_matches, mapped_rows, apply_feature_matches
 import os
 from patchOTDA.external import skada
 from functools import partial
@@ -30,7 +30,7 @@ from streamlit_tree_select import tree_select
 import xgboost as xgb
 
 
-SCALERS = {'Standard Scaler': StandardScaler, 'MinMax Scaler': MinMaxScaler}
+SCALERS = {'Standard Scaler': StandardScaler, 'MinMax Scaler': MinMaxScaler, 'ROBUST Scaler': RobustScaler}
 
 # Page title
 st.set_page_config(page_title='PATCHOTDA: Map My Spikes Challenge 2024', page_icon='')
@@ -55,13 +55,23 @@ with st.expander('About this app'):
             ''')
 
   st.markdown('**NOTE: Using your own data**')
-  st.markdown('''As it stands, csv files uploaded must have columns that match names exactly with the example data. See: [here](https://www.dropbox.com/scl/fi/xfuil96rdvnq4rl4kxyf2/MapMySpikes_data_PUBLIC-final.xlsx?rlkey=uemaxpyne7x9bb6ewlgnljq34&e=1&st=2v6b26cr&dl=0])
-               This is a limitation of the current version of the app.   
-              In the future, I intend to allow the user to indicate feature matches between their data and the example data.   
-              Users may be interested in computing their own features and using the app to predict cell types based on these features.  
-              I recommened the Allen institute's IPFX library for this purpose: [IPFX](https://ipfx.readthedocs.io/en/latest/).
-              
-              ''')
+  st.markdown(
+      "Upload a CSV with one row per cell (first column = cell ID) and one column per feature. "
+      "For the reference feature names, see the example data "
+      "[here](https://www.dropbox.com/scl/fi/xfuil96rdvnq4rl4kxyf2/MapMySpikes_data_PUBLIC-final.xlsx?rlkey=uemaxpyne7x9bb6ewlgnljq34&e=1&st=2v6b26cr&dl=0).\n\n"
+      "Your column names do not have to match. After uploading, choose how columns are matched to the reference features:\n"
+      "- *Auto-suggest* (default): matches names that differ in case, punctuation or units, "
+      "common IPFX / Allen names (e.g. `ri`, `vrest`, `sag`, `width`) and close spellings.\n"
+      "- *Exact names*: only identical column names are matched.\n"
+      "- *Manual*: start from nothing and pick each column yourself.\n\n"
+      "Whichever mode you choose, you can correct any row in the matching table. The **scale** column multiplies "
+      "your values into the reference units (e.g. 1000 for a width in seconds → ms). It is pre-filled when the units "
+      "can be read from the column name, or guessed from your values when they are off from the reference by a "
+      "factor of ~1000 or have the opposite sign (marked 'data'; please check these). Columns with no numbers are "
+      "never suggested. Compare the medians shown to catch unit mismatches.\n\n"
+      "Users may be interested in computing their own features and using the app to predict cell types based on these features. "
+      "I recommend the Allen Institute's IPFX library for this purpose: [IPFX](https://ipfx.readthedocs.io/en/latest/)."
+  )
   st.markdown("""The app is still in development and may have bugs. If you encounter any issues, please let me know.""")
 
 
@@ -75,18 +85,10 @@ with st.sidebar:
     uploaded_file = st.file_uploader("Upload a CSV file", type=["csv"])
     if uploaded_file is not None:
         df = pd.read_csv(uploaded_file, index_col=0)
-        dataset_selected = 'User Data'
-        USER_DATA[dataset_selected] = {}
-        #split into ephys and meta
-        #df_ephys, df_meta = select_by_col(df, MMS_DATA['upload_feats']), not_select_by_col(df, MMS_DATA['upload_feats'])
-        USER_DATA[dataset_selected]['feat_matching'] = {}
-        with st.expander('Feature Matching'):
-            for feature in MMS_DATA['upload_feats']:
-                if feature not in df.columns:  
-                    USER_DATA[dataset_selected]['feat_matching'][feature] = st.selectbox(f"Select feature for {feature}", ['None', *df.columns])
-                else:
-                    USER_DATA[dataset_selected]['feat_matching'][feature] = st.selectbox(f"Select feature for {feature}", df.columns, index=int(np.where(df.columns == feature)[0][0]))
-        
+        df.columns = df.columns.astype(str)
+        USER_DATA['User Data'] = {}
+        st.caption('Review how your columns map to the reference features in the main panel.')
+
     # Select example data
     st.markdown('**1.2. Use example data**')
     dataset_selected = st.selectbox('Select data to map', EXAMPLE_DATA_)
@@ -153,26 +155,96 @@ with st.sidebar:
     st.header('3. Run Model')
     run_model = st.button('Run model')
 
+# Column matching for uploaded data: suggest a column for each reference feature, let the user fix it
+MATCH_MODES = {'Auto-suggest': 'auto', 'Exact names': 'exact', 'Manual': 'manual'}
+# typical value of each feature across all references, used to guess a unit scale from the data
+REF_MEDIANS = pd.concat([MMS_DATA[r]['ephys'].reindex(columns=MMS_DATA['upload_feats'])
+                         for r in REF_DATA_]).median().to_dict()
+feature_matches = None
+if uploaded_file is not None:
+    st.subheader('Match your columns to the reference features')
+    match_mode = st.radio('How should columns be matched?', list(MATCH_MODES), horizontal=True,
+                          help='Auto-suggest: tolerant of case, punctuation, units, IPFX/Allen names and close '
+                               'spellings. Exact names: identical names only. Manual: pick every column yourself. '
+                               'You can edit the table in every mode.')
+    suggested = suggest_feature_matches(df.columns, MMS_DATA['upload_feats'], mode=MATCH_MODES[match_mode],
+                                        data=df, ref_medians=REF_MEDIANS)
+    feature_matches = st.data_editor(
+        suggested,
+        # a new file or mode re-seeds the table; edits otherwise persist across reruns
+        key=f"feat_match::{uploaded_file.name}::{uploaded_file.size}::{match_mode}",
+        hide_index=True,
+        disabled=['reference_feature', 'method', 'confidence', 'scale_from'],
+        column_config={
+            'reference_feature': st.column_config.TextColumn('Reference feature'),
+            'your_column': st.column_config.SelectboxColumn('Your column', options=['None', *df.columns],
+                                                            required=True),
+            'method': st.column_config.TextColumn('Suggested by', help='How the suggestion was made'),
+            'confidence': st.column_config.ProgressColumn('Confidence', min_value=0.0, max_value=1.0,
+                                                          format='%.2f'),
+            'scale': st.column_config.NumberColumn('Scale', format='%g',
+                                                   help='Your values are multiplied by this to reach the '
+                                                        'reference units (e.g. 1000 for s → ms)'),
+            'scale_from': st.column_config.TextColumn(
+                'Scale from', help="'units': read from the column name. 'data': guessed by comparing your "
+                                   "values with the reference (a power of 1000 or a sign flip) - please check."),
+        },
+    )
+    USER_DATA['User Data']['feat_matching'] = feature_matches
+
+    matched = mapped_rows(feature_matches)
+    st.caption(f"{len(matched)} of {len(feature_matches)} reference features matched. "
+               "'Suggested by' and 'Confidence' describe the original suggestion, not your edits.")
+    dup_cols = duplicate_matches(feature_matches)
+    if dup_cols:
+        st.error(f"Each of your columns can only be matched once. Used more than once: {', '.join(dup_cols)}")
+    unmatched = [f for f in feature_matches['reference_feature'] if f not in set(matched['reference_feature'])]
+    if unmatched:
+        st.warning(f"Not matched (left out of the analysis): {', '.join(unmatched)}")
+
+    # compare medians to catch unit mismatches (e.g. seconds vs ms)
+    if len(matched):
+        ref_ephys = MMS_DATA[ref_data_name]['ephys']
+        check = []
+        for _, row in matched.iterrows():
+            scale = 1.0 if pd.isna(row['scale']) else float(row['scale'])
+            yours = pd.to_numeric(df[row['your_column']], errors='coerce').median() * scale
+            feat = row['reference_feature']
+            ref_med = ref_ephys[feat].median() if feat in ref_ephys.columns else np.nan
+            ratio = abs(yours / ref_med) if pd.notna(ref_med) and pd.notna(yours) and ref_med != 0 else np.nan
+            check.append({'Reference feature': feat, 'Your column': row['your_column'],
+                          f'{ref_data_name} median': ref_med, 'Your median (× scale)': yours,
+                          'Check units?': 'yes' if pd.notna(ratio) and (ratio > 10 or ratio < 0.1) else ''})
+        check = pd.DataFrame(check)
+        n_flagged = int((check['Check units?'] == 'yes').sum())
+        with st.expander(f"Unit check against {ref_data_name}" + (f" ({n_flagged} to check)" if n_flagged else ''),
+                         expanded=bool(n_flagged)):
+            st.dataframe(check, hide_index=True)
+            st.caption('Rows marked "yes" differ from the reference median by more than 10×. Adjust the scale if '
+                       'the units differ.')
+
 # Initiate the model building process
-if run_model: 
+if run_model:
     with st.status("Running...", expanded=True) as status:
     
         st.write("Loading data...")
         #prepare the data, filter the reference data if needed
         if uploaded_file is not None:
-            #df = pd.read_csv(uploaded_file, index_col=0)
             dataset_selected = 'User Data'
-            #rename the columns based on the feature matching
-            for key, value in USER_DATA[dataset_selected]['feat_matching'].items():
-                if value != 'None':
-                    df.rename(columns={value: key}, inplace=True)
-            #split into ephys and meta
-            df_ephys, df_meta = select_by_col(df, MMS_DATA['upload_feats']), not_select_by_col(df, MMS_DATA['upload_feats'])
-            USER_DATA[dataset_selected] = {'ephys': df_ephys, 'meta': df_meta}
-            st.write(df.head())
-            st.write("User data loaded")
-            #ask for matching features
-            st.warning("please verify the features match the example data, rerun the app if they do not match.")
+            #split into ephys (matched + unit-scaled reference features) and meta (everything else)
+            if duplicate_matches(feature_matches):
+                status.update(label='Fix the column matching first', state='error')
+                st.error("A column is matched to more than one reference feature. Fix the matching table and rerun.")
+                st.stop()
+            df_ephys, df_meta = apply_feature_matches(df, feature_matches)
+            if df_ephys.shape[1] == 0:
+                status.update(label='No features matched', state='error')
+                st.error("None of your columns are matched to a reference feature. Fix the matching table and rerun.")
+                st.stop()
+            USER_DATA[dataset_selected] = {'ephys': df_ephys, 'meta': df_meta, 'feat_matching': feature_matches}
+            st.write(df_ephys.head())
+            st.write(f"User data loaded: {len(df_ephys)} cells, {df_ephys.shape[1]} matched features")
+            st.warning("Please check that the matched features and units above are right. If not, fix the matching table and rerun.")
         elif example_data:
             df = MMS_DATA[dataset_selected]
             USER_DATA[dataset_selected] = MMS_DATA[dataset_selected]

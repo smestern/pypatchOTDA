@@ -29,6 +29,10 @@ from patchOTDA.utils import (
     filter_MMS,
     param_grid_from_dict,
     find_outlier_idxs,
+    suggest_feature_matches,
+    duplicate_matches,
+    mapped_rows,
+    apply_feature_matches,
 )
 
 # Runtime state — stays in the app, not in the library
