@@ -410,3 +410,30 @@ def find_outlier_idxs(X, n_outliers=10):
     clf = IsolationForest(contamination=0.1)
     clf.fit(x)
     return np.where(clf.predict(x) == -1)[0]
+
+
+def stratified_subsample_idx(y, max_n, random_state=None):
+    """Return sorted row indices of a label-stratified subsample of at most ~*max_n* rows.
+
+    Used to cap how many reference cells the optimal-transport step is fitted on: its memory grows
+    with the square of that number. Every class keeps at least one cell, so with many rare classes
+    the result can exceed *max_n* by up to the number of classes. Returns all rows when
+    ``len(y) <= max_n`` or *max_n* is falsy.
+    """
+    y = np.asarray(y)
+    n = len(y)
+    if not max_n or n <= max_n:
+        return np.arange(n)
+    rng = np.random.default_rng(random_state)
+    _, inverse, counts = np.unique(y, return_inverse=True, return_counts=True)
+    quota = np.minimum(counts, np.maximum(1, np.floor(counts * max_n / n).astype(int)))
+    # hand out the rows lost to rounding, largest classes first, until max_n is reached
+    spare = max_n - quota.sum()
+    for c in np.argsort(-counts):
+        if spare <= 0:
+            break
+        extra = min(spare, counts[c] - quota[c])
+        quota[c] += extra
+        spare -= extra
+    idx = [rng.choice(np.flatnonzero(inverse == c), quota[c], replace=False) for c in range(len(counts))]
+    return np.sort(np.concatenate(idx))

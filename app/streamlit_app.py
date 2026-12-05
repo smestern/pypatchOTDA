@@ -19,7 +19,7 @@ import altair as alt
 alt.data_transformers.disable_max_rows() #the DANDI reference has ~16k cells
 import time
 import zipfile
-from utils import MMS_DATA, USER_DATA, EXAMPLE_DATA_, REF_DATA_, SCHEME_TREES, ref_label_schemes, ref_embedding_cols, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col, HICLASS_METHOD, MODELS, CLASS_MODELS, suggest_feature_matches, duplicate_matches, mapped_rows, apply_feature_matches
+from utils import MMS_DATA, USER_DATA, EXAMPLE_DATA_, REF_DATA_, SCHEME_TREES, ref_label_schemes, ref_embedding_cols, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col, HICLASS_METHOD, MODELS, CLASS_MODELS, suggest_feature_matches, duplicate_matches, mapped_rows, apply_feature_matches, stratified_subsample_idx
 import os
 from patchOTDA.external import skada
 from functools import partial
@@ -120,6 +120,12 @@ with st.sidebar:
     with st.expander('See parameters', expanded=False):
         #get from model
         st.write('Domain Adaptation model parameters:')
+        parameter_max_ot_ref = st.slider(
+            'Max reference cells for domain adaptation', 500, 10000, 3000, 500,
+            help='The domain adaptation step is fitted on a label-stratified sample of at most this many '
+                 'reference training cells; its memory use grows with the square of this number '
+                 '(~2 GB at 4,000 cells, ~8 GB at 14,000). The classifier still trains on every reference '
+                 'training cell.')
         if model is not None:
             for key, value in model_params.items():
                 if isinstance(value, tuple):
@@ -314,21 +320,28 @@ if run_model:
             Xt_test = MMS_DATA[ref_data_name]['pipeline'].transform(Xt_test)
 
         st.write("Model training ... May take several minutes...")
+        #fit the domain adaptation on a stratified sample of the reference: OT memory grows with the
+        #square of the reference size and runs out on large references like DANDI
+        ot_idx = stratified_subsample_idx(Yt_train[:, -1], parameter_max_ot_ref, random_state=parameter_random_state)
+        Xt_ot, Yt_ot = Xt_train[ot_idx], Yt_train[ot_idx]
+        if len(ot_idx) < len(Xt_train):
+            st.write(f"Fitting domain adaptation on {len(ot_idx)} of {len(Xt_train)} reference training cells "
+                     f"(stratified by label)")
         #fit the model
         model = MODELS[model]['model'](**model_params)
         if 'JDOT' in model.__class__.__name__:
             st.write("Fitting JDOTC model ...")
-            model.fit(Xt_train, Xs_train, Yt_train[:,-1], Ys_train)
+            model.fit(Xt_ot, Xs_train, Yt_ot[:,-1], Ys_train)
         elif 'EMDLaplace' in model.__class__.__name__:
-            model.fit(Xs=Xs_train, Xt=Xt_train)
+            model.fit(Xs=Xs_train, Xt=Xt_ot)
         elif "L1" in model.__class__.__name__:
-            model.fit(Xs=Xs_train, Xt=Xt_train, Ys=Ys_train, Yt=Yt_train)
+            model.fit(Xs=Xs_train, Xt=Xt_ot, Ys=Ys_train, Yt=Yt_ot)
         elif 'UnbalancedSinkhornTransport' in model.__class__.__name__:
-            model.fit(Xs=Xs_train, Xt=Xt_train)
+            model.fit(Xs=Xs_train, Xt=Xt_ot)
             model.nx = get_backend(Xs_train) #bug in POT
         else:
             st.write("Fitting model ...")
-            model.fit(Xs=Xs_train, Xt=Xt_train)
+            model.fit(Xs=Xs_train, Xt=Xt_ot)
         #now train our hiclass model
         st.write("Training nested model ...")
         Xs_translated = model.transform(Xs_train)

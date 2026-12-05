@@ -62,3 +62,13 @@ def test_dandi_embedding_and_joins():
 def test_filter_missing_column_returns_all_rows():
     idx = utils.filter_MMS('DANDI', 'not_a_column', {'checked': []})
     assert len(idx) == len(MMS_DATA['DANDI']['meta'])
+
+
+def test_stratified_subsample_idx():
+    y = np.array(['a'] * 900 + ['b'] * 95 + ['c'] * 5)
+    idx = utils.stratified_subsample_idx(y, 100, random_state=0)
+    assert len(idx) == 100 and len(np.unique(idx)) == 100
+    counts = dict(zip(*np.unique(y[idx], return_counts=True)))
+    assert counts['a'] == 90 and counts['b'] == 9 and counts['c'] == 1  # proportional, rare class kept
+    assert np.array_equal(idx, utils.stratified_subsample_idx(y, 100, random_state=0))  # reproducible
+    assert np.array_equal(utils.stratified_subsample_idx(y, 5000), np.arange(len(y)))  # no cap needed

@@ -29,6 +29,7 @@ from patchOTDA.utils import (
     filter_MMS,
     param_grid_from_dict,
     find_outlier_idxs,
+    stratified_subsample_idx,
     suggest_feature_matches,
     duplicate_matches,
     mapped_rows,
