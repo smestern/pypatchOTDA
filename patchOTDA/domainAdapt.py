@@ -845,3 +845,17 @@ class unbalancedFUGWTransporter(BaseTransport):
             #pass to super
             return super(unbalancedFUGWTransporter, self).transform(Xs, ys, Xt, yt).numpy()
 
+class dummyTransporter(BaseTransport):
+    def __init__(self):
+        pass
+    def fit(self, Xs, ys, Xt, yt):
+        self.Xs = Xs
+        self.ys = ys
+        self.Xt = Xt
+        self.yt = yt
+        return self
+
+    def transform(self, Xs, ys=None, Xt=None, yt=None):
+        return Xs
+
+

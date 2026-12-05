@@ -26,6 +26,7 @@ from .feature_matching import (  # noqa: F401  (re-exported for the app)
     mapped_rows,
     apply_feature_matches,
 )
+from .domainAdapt import dummyTransporter
 
 logger = logging.getLogger(__name__)
 
@@ -288,7 +289,7 @@ MODELS = {
         'Description': '',
     },
     'No Transport - Baseline': {
-        'model': None,
+        'model': dummyTransporter,
         'params': {},
         'Description': '',
     }
