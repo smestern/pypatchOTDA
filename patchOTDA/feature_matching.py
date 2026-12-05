@@ -52,11 +52,28 @@ FEATURE_SYNONYMS = {
                         'f_i_slope', 'gain'],
     'Rheobase (pA)': ['rheobase', 'rheobase_i', 'rheobase_current', 'threshold_i_long_square',
                       'threshold_i', 'rheo'],
+    # absolute voltages of the first spike (IPFX peak_v / fast_trough_v), not amplitudes
+    'AP peak (mV)': ['ap_peak', 'peak_v', 'peak_v_long_square', 'ap_1_peak_v', 'ap_peak_v',
+                     'spike_peak', 'peak_voltage', 'ap_peak_voltage', 'overshoot', 'peak'],
+    'AP fast trough (mV)': ['ap_fast_trough', 'fast_trough_v', 'fast_trough_v_long_square',
+                            'ap_1_fast_trough_v', 'fast_trough', 'fast_trough_voltage',
+                            'ap_trough', 'trough_v', 'trough'],
+    'AP upstroke (mV/ms)': ['ap_upstroke', 'upstroke', 'upstroke_v', 'upstroke_long_square',
+                            'ap_1_upstroke', 'max_upstroke', 'max_dvdt', 'dvdt_max', 'maxdvdt',
+                            'max_rate_of_rise', 'ap_maximum_rate_of_rise_upstroke',
+                            'ap_maximum_rate_of_rise', 'rate_of_rise'],
+    'Membrane time constant (ms)': ['membrane_time_constant', 'time_constant', 'tau', 'tau_m',
+                                    'taum', 'membrane_tau', 'tau_membrane', 'membrane_constant'],
+    'Latency (ms)': ['latency', 'ap_latency', 'spike_latency', 'first_spike_latency',
+                     'latency_long_square', 'rheobase_latency', 'latency_to_first_spike'],
 }
 
 # Aliases too generic to match as *part* of a longer column name.
 _NO_CONTAINS = {'amplitude', 'width', 'threshold', 'thresh', 'thres', 'gain', 'rheo', 'http',
-                'vm', 'v_m', 'ri', 'rin', 'r_in', 'rm'}
+                'vm', 'v_m', 'ri', 'rin', 'r_in', 'rm',
+                # 'upstroke' is part of the upstroke/downstroke ratio, 'peak' of 'peak_height' (an
+                # amplitude), 'trough' of AHP columns; 'tau' and 'latency' have many variants
+                'upstroke', 'peak', 'trough', 'tau', 'latency'}
 
 # Unit spellings -> (dimension, factor to the SI base unit). Matched case-sensitively first
 # (so 'MΩ' is mega, not milli), then lower-cased.

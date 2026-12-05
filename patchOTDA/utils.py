@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 import numpy as np
 import ot
-from sklearn.preprocessing import LabelEncoder, StandardScaler
+from sklearn.preprocessing import LabelEncoder, StandardScaler, RobustScaler
 from sklearn.impute import SimpleImputer, KNNImputer
 from sklearn.pipeline import Pipeline
 from sklearn.ensemble import RandomForestClassifier, IsolationForest
@@ -131,6 +131,103 @@ def nearest_reference(X_ref, X_query, k):
     nn = NearestNeighbors(n_neighbors=k).fit(X_ref)
     dist, idx = nn.kneighbors(np.atleast_2d(X_query))
     return idx, dist
+
+
+class MapFeatureSpace:
+    """The feature transform a stored 2D map was fitted with: log10 of some features, then scaling.
+
+    Fit on the reference (in reference units, no missing values) and use the same transform for
+    the query cells, so neighbour searches match the space the map was built in. Values to be
+    logged are floored at 1e-6 first (transported values can be <= 0).
+    """
+
+    def __init__(self, features, log10=(), scaler='robust', clip=None):
+        self.features = list(features)
+        self.log_cols = [i for i, f in enumerate(self.features) if f in set(log10)]
+        self.scaler = scaler
+        self.clip = clip
+
+    def _log(self, X):
+        X = np.array(X, dtype=float)
+        if self.log_cols:
+            X[:, self.log_cols] = np.log10(np.clip(X[:, self.log_cols], 1e-6, None))
+        return X
+
+    def fit(self, X):
+        self.scaler_ = (RobustScaler() if self.scaler == 'robust' else StandardScaler()).fit(self._log(X))
+        return self
+
+    def transform(self, X):
+        X = self.scaler_.transform(self._log(X))
+        return np.clip(X, -self.clip, self.clip) if self.clip else X
+
+    def describe(self):
+        logged = [self.features[i] for i in self.log_cols]
+        return ((f"log10 of {', '.join(logged)}; " if logged else '') +
+                f"{self.scaler} scaling" + (f", clipped to ±{self.clip}" if self.clip else ''))
+
+
+def make_map_space(data, features):
+    """An unfitted :class:`MapFeatureSpace` for reference *data*'s stored map, or None.
+
+    Configured with ``ref_config[data]['map_space']`` (``log10``, ``scaler``, ``clip``).
+    """
+    cfg = MMS_DATA.get('ref_config', {}).get(data, {}).get('map_space')
+    if not cfg:
+        return None
+    return MapFeatureSpace(features, log10=cfg.get('log10', ()), scaler=cfg.get('scaler', 'robust'),
+                           clip=cfg.get('clip'))
+
+
+def _medoids(points):
+    """For each set in *points* ``(n, k, 2)``, the point with the smallest summed distance to the others."""
+    D = np.linalg.norm(points[:, :, None, :] - points[:, None, :, :], axis=-1).sum(axis=2)
+    return points[np.arange(len(points)), D.argmin(axis=1)]
+
+
+def place_on_map(X_ref, xy_ref, X_query, k=15, batch=2000):
+    """Place query cells on a reference's stored 2D map.
+
+    Each query cell goes to the medoid of its *k* nearest reference cells' map positions (nearest
+    in feature space). Unlike a weighted mean, a medoid always sits on a real reference cell, so a
+    cell whose neighbours are scattered across the map is not dropped into the empty space between
+    them. Returns an ``(n_query, 2)`` array.
+    """
+    X_query = np.atleast_2d(X_query)
+    idx, _ = nearest_reference(X_ref, X_query, k)
+    xy_ref = np.asarray(xy_ref, dtype=float)
+    return np.vstack([_medoids(xy_ref[idx[i:i + batch]]) for i in range(0, len(idx), batch)])
+
+
+def placement_reliability(X_ref, xy_ref, k_show=5, k_place=15, n_sample=2000, random_state=0):
+    """How well feature-space neighbours agree with a stored map, measured on the reference itself.
+
+    For a sample of reference cells (whose true map positions are known), finds their neighbours
+    in feature space, leaving the cell itself out, and returns median map distances:
+
+    * ``neighbour_spread``: from a cell to its *k_show* nearest neighbours;
+    * ``placement_error``: from a cell to where :func:`place_on_map` would put it;
+    * ``random_pair``: between two random cells, for scale.
+
+    Small values mean the features in *X_ref* pin down a cell's place on the map. Query cells from
+    another dataset can do worse than this, so it is a best case.
+    """
+    X_ref, xy_ref = np.asarray(X_ref, dtype=float), np.asarray(xy_ref, dtype=float)
+    rng = np.random.default_rng(random_state)
+    sample = rng.choice(len(X_ref), min(n_sample, len(X_ref)), replace=False)
+    k = min(max(k_show, k_place) + 1, len(X_ref))
+    idx, _ = nearest_reference(X_ref, X_ref[sample], k)
+    # drop the cell itself (normally the first neighbour; duplicates can put it elsewhere)
+    idx = np.array([[j for j in row if j != s][:k - 1] for s, row in zip(sample, idx)])
+    true_xy = xy_ref[sample][:, None, :]
+    spread = np.median(np.linalg.norm(xy_ref[idx[:, :k_show]] - true_xy, axis=-1), axis=1)
+    placed = _medoids(xy_ref[idx[:, :k_place]])
+    return {
+        'neighbour_spread': float(np.median(spread)),
+        'placement_error': float(np.median(np.linalg.norm(placed - xy_ref[sample], axis=1))),
+        'random_pair': float(np.median(np.linalg.norm(xy_ref[sample] - xy_ref[rng.permutation(sample)], axis=1))),
+        'n_features': int(X_ref.shape[1]),
+    }
 
 # ---------------------------------------------------------------------------
 # Hierarchical label trees (built from MMS_DATA at import time)

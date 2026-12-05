@@ -17,7 +17,12 @@
         "AP threshold (mV)",
         "Upstroke/downstroke ratio (long square)",
         "F I curve slope",
-        "Rheobase (pA)"
+        "Rheobase (pA)",
+        "AP peak (mV)",
+        "AP fast trough (mV)",
+        "AP upstroke (mV/ms)",
+        "Membrane time constant (ms)",
+        "Latency (ms)"
     ],
     "datasets": {
         "CTKE_M1": {
@@ -100,7 +105,17 @@
                     "FI curve": "_FI.svg"
                 }
             },
-            "default_model": "No Transport - Baseline"
+            "default_model": "No Transport - Baseline",
+            "map_space": {
+                "log10": [
+                    "Input resistance (M\u03a9)",
+                    "Membrane time constant (ms)",
+                    "AP width (ms)",
+                    "AP upstroke (mV/ms)"
+                ],
+                "scaler": "robust",
+                "clip": 5
+            }
         }
     }
 }

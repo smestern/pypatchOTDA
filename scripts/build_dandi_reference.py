@@ -43,8 +43,10 @@ FEATURE_MAP = [
     ("F I curve slope", "fi_linear_fit_slope", 1.0),
     ("Rheobase (pA)", "rheobase_i", 1.0),
     ("Threshold I (long square) (picoamps)", "rheobase_i", 1.0),
-    ("Peak V (long square) (millivolts)", "ap_1_peak_v_0_long_square", 1.0),
-    ("Fast trough V (long square) (millivolts)", "ap_1_fast_trough_v_0_long_square", 1.0),
+    ("AP peak (mV)", "ap_1_peak_v_0_long_square", 1.0),
+    ("AP fast trough (mV)", "ap_1_fast_trough_v_0_long_square", 1.0),
+    ("AP upstroke (mV/ms)", "ap_1_upstroke_0_long_square", 1.0),
+    ("Membrane time constant (ms)", "tau", 1000.0),
     ("Threshold V (long square) (millivolts)", "ap_1_threshold_v_0_long_square", 1.0),
     ("Latency (ms)", "latency_0_long_square", 1000.0),
 ]
@@ -55,8 +57,8 @@ META_COLS = ["dandiset_id", "dandiset label", "species", "brain_region", "brain_
 # VISp_Viewer column -> DANDI column, used for the fingerprint join
 VISP_FINGERPRINT = [
     ("Threshold V (long square) (millivolts)", "ap_1_threshold_v_0_long_square"),
-    ("Peak V (long square) (millivolts)", "ap_1_peak_v_0_long_square"),
-    ("Fast trough V (long square) (millivolts)", "ap_1_fast_trough_v_0_long_square"),
+    ("AP peak (mV)", "ap_1_peak_v_0_long_square"),
+    ("AP fast trough (mV)", "ap_1_fast_trough_v_0_long_square"),
     ("Resting membrane potential (mV)", "v_baseline"),
 ]
 

@@ -167,3 +167,29 @@ def test_apply_feature_matches_blank_scale_and_duplicates():
     assert duplicate_matches(m) == ['x']
     with pytest.raises(ValueError):
         apply_feature_matches(df, m)
+
+
+def test_ipfx_names_for_map_features():
+    feats = REF_FEATS + ['AP peak (mV)', 'AP fast trough (mV)', 'AP upstroke (mV/ms)',
+                         'Membrane time constant (ms)', 'Latency (ms)']
+    cols = ['peak_v_long_square', 'fast_trough_v_long_square', 'upstroke_long_square',
+            'upstroke_downstroke_ratio_long_square', 'tau', 'latency', 'peak_height']
+    data = pd.DataFrame({'peak_v_long_square': [30.0], 'fast_trough_v_long_square': [-50.0],
+                         'upstroke_long_square': [250.0], 'upstroke_downstroke_ratio_long_square': [2.0],
+                         'tau': [0.016], 'latency': [0.12], 'peak_height': [70.0]})
+    ref_medians = {'Membrane time constant (ms)': 16.0, 'Latency (ms)': 110.0}
+    m = suggest_feature_matches(cols, feats, data=data, ref_medians=ref_medians).set_index('reference_feature')
+    got = m['your_column'].to_dict()
+    assert got['AP peak (mV)'] == 'peak_v_long_square'
+    assert got['AP fast trough (mV)'] == 'fast_trough_v_long_square'
+    assert got['AP upstroke (mV/ms)'] == 'upstroke_long_square'
+    assert got['Upstroke/downstroke ratio (long square)'] == 'upstroke_downstroke_ratio_long_square'
+    assert got['AP amplitude (mV)'] == 'peak_height'
+    assert got['Membrane time constant (ms)'] == 'tau' and m.loc['Membrane time constant (ms)', 'scale'] == 1000
+    assert got['Latency (ms)'] == 'latency' and m.loc['Latency (ms)', 'scale'] == 1000
+
+
+def test_generic_map_aliases_do_not_match_inside_other_names():
+    m = _as_dict(suggest_feature_matches(['tau_slow_component', 'trough_to_peak_time'],
+                                         ['Membrane time constant (ms)', 'AP fast trough (mV)', 'AP peak (mV)']))
+    assert set(m.values()) == {'None'}

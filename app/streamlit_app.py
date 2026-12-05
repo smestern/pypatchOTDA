@@ -11,7 +11,6 @@ from sklearn.impute import SimpleImputer, KNNImputer
 from sklearn.pipeline import Pipeline
 from sklearn.linear_model import LogisticRegression 
 from sklearn.svm import SVC
-from sklearn.neighbors import KNeighborsRegressor
 from hiclass import LocalClassifierPerNode, LocalClassifierPerParentNode, LocalClassifierPerLevel
 #import XGBoost as xgb
 #other
@@ -20,7 +19,7 @@ alt.data_transformers.disable_max_rows() #the DANDI reference has ~16k cells
 import time
 import zipfile
 from utils import MMS_DATA, USER_DATA, EXAMPLE_DATA_, REF_DATA_, SCHEME_TREES, \
-ref_label_schemes, ref_embedding_cols, ref_default_model, ref_trace_urls, nearest_reference, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col,\
+ref_label_schemes, ref_embedding_cols, ref_default_model, ref_trace_urls, nearest_reference, place_on_map, placement_reliability, make_map_space, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col,\
 HICLASS_METHOD, MODELS, CLASS_MODELS, suggest_feature_matches, duplicate_matches, mapped_rows, apply_feature_matches, stratified_subsample_idx
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -304,8 +303,9 @@ def render_map(res, cell, nbr_idx):
                                                           range=['black', 'red']))))
     st.altair_chart(alt.layer(ref_layer, user_layer, hl_layer), width='stretch',
                     on_select='rerun', selection_mode='pick', key='map')
-    st.caption('Triangles are your cells, circles the reference. Click one of your cells to inspect it; '
-               'scroll to zoom, drag to pan.')
+    st.caption('Triangles are your cells, circles the reference. On a stored map, each of your cells is '
+               'placed at the medoid of its 15 nearest reference cells. Click one of your cells to inspect '
+               'it; scroll to zoom, drag to pan.')
 
 
 def render_neighbours(res, cell, k):
@@ -324,8 +324,8 @@ def render_neighbours(res, cell, k):
                             columns=comp.columns, index=['Feature-space distance'])
     st.markdown('**Feature comparison**')
     st.dataframe(pd.concat([comp, dist_row]).round(3))
-    st.caption('Distances are measured on the scaled features' +
-               (' after domain adaptation.' if res['transported'] else '.'))
+    st.caption(f"Distances are measured in {res.get('nn_space', 'the scaled features')}" +
+               (', after domain adaptation.' if res['transported'] else '.'))
 
     #one card per neighbour, with its trace images when the reference has them
     urls = {r: ref_trace_urls(res['ref'], res['ref_ids'][r]) for r in nbr_idx}
@@ -346,6 +346,19 @@ def render_neighbours(res, cell, k):
                         col.caption(f'{title} not available')
 
 
+def render_map_check(mc):
+    """Tell the user how far to trust positions on the stored map, given the features used."""
+    ratio = mc['neighbour_spread'] / mc['random_pair']
+    quality, show = (('good', st.success) if ratio < 0.15 else
+                     ('approximate', st.info) if ratio < 0.4 else ('poor', st.warning))
+    show(f"**Map placement with these {mc['n_features']} features is {quality}.** "
+         f"Tested on the reference: a cell's 5 nearest reference cells (in feature space) sit a median "
+         f"{mc['neighbour_spread']:.1f} map units from it, and a cell placed this way lands "
+         f"{mc['placement_error']:.1f} units from its true position (two random cells: "
+         f"{mc['random_pair']:.1f}). Your cells can do worse if they differ from the reference. "
+         "Matching more features makes placement tighter.")
+
+
 def render_results(res):
     st.header('4. Results')
     st.markdown('**Classifier accuracy on the reference split**')
@@ -360,6 +373,8 @@ def render_results(res):
     if st.session_state.get('inspect_cell') not in res['user_pos']:
         st.session_state['inspect_cell'] = user_ids[0]
 
+    if res.get('map_check'):
+        render_map_check(res['map_check'])
     c1, c2 = st.columns([3, 1])
     cell = c1.selectbox('Inspect one of your cells', user_ids, key='inspect_cell')
     k = c2.slider('Nearest reference cells', 1, min(MAX_NEIGHBOURS, res['nn_idx'].shape[1]), 5,
@@ -562,16 +577,32 @@ if run_model:
         Yt_pred_full[:,level] = le.inverse_transform(Yt_pred_full[:,level].astype(np.int32))
         Ys_pred_full[:,level] = le.inverse_transform(Ys_pred_full[:,level].astype(np.int32))
 
+    #neighbour search and map placement happen in the stored map's own feature space when the
+    #reference defines one (e.g. DANDI: log10 of some features + robust scaling); the classifier
+    #keeps its own scaling. Transported user cells are first put back into reference units.
+    ref_scaler = MMS_DATA[ref_data_name]['pipeline']['scaler']
+    Xs_transported_units = ref_scaler.inverse_transform(Xs_translated_full)
+    map_space = make_map_space(ref_data_name, common_features)
+    if map_space is not None:
+        Xt_units = ref_scaler.inverse_transform(Xt_scaled_full)  #imputed reference, reference units
+        map_space.fit(Xt_units)
+        Xt_nn, Xs_nn = map_space.transform(Xt_units), map_space.transform(Xs_transported_units)
+        nn_space = f"the map's own feature space ({map_space.describe()})"
+    else:
+        Xt_nn, Xs_nn = Xt_scaled_full, Xs_translated_full
+        nn_space = 'the scaled features'
+
     embedding_cols = ref_embedding_cols(ref_data_name)
     if embedding_cols is not None:
-        #the reference ships a stored map: plot it as-is, and place the transported user cells
-        #on it by distance-weighted kNN regression in the (scaled) feature space
+        #the reference ships a stored map: plot it as-is, and place each transported user cell at
+        #the medoid of its nearest reference cells
         Xt_embedded = ref_data_meta[embedding_cols].to_numpy(dtype=float)
         has_xy = np.isfinite(Xt_embedded).all(axis=1)
-        placer = KNeighborsRegressor(n_neighbors=15, weights='distance')
-        placer.fit(Xt_scaled_full[has_xy], Xt_embedded[has_xy])
-        Xs_embedded = placer.predict(Xs_translated_full)
+        Xs_embedded = place_on_map(Xt_nn[has_xy], Xt_embedded[has_xy], Xs_nn, k=15)
+        #how well these features pin down a place on the map, measured on the reference itself
+        map_check = placement_reliability(Xt_nn[has_xy], Xt_embedded[has_xy])
     else:
+        map_check = None
         #embed the data using UMAP
         umap_model = umap.UMAP(n_neighbors=30, min_dist=0.1, n_components=2, metric='euclidean', random_state=42)
         Xt_embedded = umap_model.fit_transform(Xt_scaled_full)
@@ -606,8 +637,8 @@ if run_model:
     joint_df_translated['UMAP1'] = np.hstack([Xt_embedded[:,0], Xs_embedded[:,0]])
     joint_df_translated['UMAP2'] = np.hstack([Xt_embedded[:,1], Xs_embedded[:,1]])
 
-    #nearest reference cells of every user cell, in the space the classifier sees
-    nn_idx, nn_dist = nearest_reference(Xt_scaled_full, Xs_translated_full, MAX_NEIGHBOURS)
+    #nearest reference cells of every user cell, in the same space as the map placement
+    nn_idx, nn_dist = nearest_reference(Xt_nn, Xs_nn, MAX_NEIGHBOURS)
     user_ids = unique_str_ids(USER_DATA[dataset_selected]['ephys'].index)
     ref_info_cols = [c for c in REF_INFO_COLS if c in ref_data_meta.columns] + [f'{labels}_{x}' for x in (1, 2)]
     st.session_state['results'] = {
@@ -618,10 +649,10 @@ if run_model:
         'ref_info': ref_data_meta[ref_info_cols].reset_index(drop=True),
         'Xs': Xs, 'Xt': Xt,
         #transported user cells back in reference units (they live in the reference's scaled space)
-        'Xs_transported_units': MMS_DATA[ref_data_name]['pipeline']['scaler'].inverse_transform(Xs_translated_full),
+        'Xs_transported_units': Xs_transported_units, 'nn_space': nn_space,
         'Xs_embedded': Xs_embedded, 'Xt_embedded': Xt_embedded,
         'Ys_pred': Ys_pred_full, 'Yt_pred': Yt_pred_full,
-        'nn_idx': nn_idx, 'nn_dist': nn_dist,
+        'nn_idx': nn_idx, 'nn_dist': nn_dist, 'map_check': map_check,
         'rf_results': rf_results, 'query_data': query_data, 'joint_df': joint_df,
         'joint_df_translated': joint_df_translated,
     }

@@ -25,9 +25,17 @@ End users are encouraged to check out the streamlit app: https://patchotda.strea
   - **CTKE_M1:** 1,228 cells, joined on cell ID.
   - **VISp_Viewer:** 3,610 cells from dandiset 000020. These are matched by a feature fingerprint, because the NWB files carry no specimen ID.
 
-When `DANDI` is the reference, the app trains only on cells that have a label in the chosen scheme. It plots results on the stored DANDI UMAP and places user cells on it by kNN. Domain adaptation defaults to `No Transport - Baseline`, because the DANDI map usually needs no correction (`default_model` in `ref_config`).
+When `DANDI` is the reference, the app trains only on cells that have a label in the chosen scheme. It plots results on the stored DANDI UMAP. Domain adaptation defaults to `No Transport - Baseline`, because the DANDI map usually needs no correction (`default_model` in `ref_config`).
 
-**Nearest reference cells.** After a run, click one of your cells on the map, or pick it from the dropdown. The app then lists its k nearest reference cells. Distance is measured on the scaled features, after domain adaptation if one was used. The app shows:
+**Placement on the DANDI map.** Each user cell is placed at the medoid of its 15 nearest DANDI cells, so it always lands on a real cell. Neighbours are found in the map's own feature space, described by `ref_config.DANDI.map_space`: log10 of input resistance, tau, AP width and AP upstroke, then robust scaling clipped to ±5.
+
+The map was built from 11 features, so placement depends on how many of them you supply. Every run reports how reliable placement is, measured on the reference cells. For example, with only 5 features a cell's nearest neighbours sit about 2 map units apart, while with a full IPFX feature set they sit about 0.5 apart; two random cells are about 7 apart. The map features you can match are:
+- input resistance, resting potential, sag, AP threshold, AP width, f-I slope;
+- `AP peak (mV)`, `AP fast trough (mV)`, `AP upstroke (mV/ms)`, `Membrane time constant (ms)` and `Latency (ms)`.
+
+The matching table recognises IPFX names such as `peak_v`, `fast_trough_v`, `upstroke`, `tau` and `latency`.
+
+**Nearest reference cells.** After a run, click one of your cells on the map, or pick it from the dropdown. The app then lists its k nearest reference cells, in the same space used for placement (the scaled features after any domain adaptation, for references without a stored map). The app shows:
 - a table comparing your cell's features with each neighbour's, in the reference units;
 - for `DANDI`, each neighbour's step trace and FI curve, loaded from the [intraDANDI explorer](https://smestern.com/intraDANDI_explorer/).
 

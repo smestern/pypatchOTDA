@@ -112,3 +112,70 @@ def test_ref_default_model():
     assert names[utils.ref_default_model('DANDI', names)] == 'No Transport - Baseline'
     assert utils.ref_default_model('CTKE_M1', names) == 0
     assert utils.ref_default_model('DANDI', ['a', 'b']) == 0
+
+
+def test_place_on_map_uses_medoid_of_neighbours():
+    # neighbours split between two far-apart map clusters: a mean would land in the empty middle
+    X_ref = np.array([[0.0], [0.1], [0.2], [0.3], [10.0]])
+    xy_ref = np.array([[0, 0], [0, 0.1], [0.1, 0], [20, 20], [50, 50]], dtype=float)
+    placed = utils.place_on_map(X_ref, xy_ref, [[0.15]], k=4)
+    assert placed.shape == (1, 2)
+    assert any(np.allclose(placed[0], p) for p in xy_ref[:3])  # on a real cell in the majority cluster
+
+
+def test_placement_reliability_tracks_feature_count():
+    from sklearn.impute import KNNImputer
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+    ephys, meta = MMS_DATA['DANDI']['ephys'], MMS_DATA['DANDI']['meta']
+    xy = meta[['umap X', 'umap Y']].to_numpy()
+
+    def check(cols):
+        X = make_pipeline(KNNImputer(), StandardScaler()).fit_transform(ephys[cols])
+        return utils.placement_reliability(X, xy, n_sample=1000)
+
+    few = check(['AP amplitude (mV)', 'AP width (ms)', 'Input resistance (MΩ)',
+                 'Resting membrane potential (mV)', 'Sag ratio'])
+    many = check(list(ephys.columns))
+    assert few['n_features'] == 5 and many['n_features'] == ephys.shape[1]
+    assert many['neighbour_spread'] < few['neighbour_spread'] < few['random_pair']
+    assert many['placement_error'] < few['placement_error']
+
+
+MAP_FEATS = ['AP peak (mV)', 'AP fast trough (mV)', 'AP upstroke (mV/ms)', 'Membrane time constant (ms)',
+             'Latency (ms)']
+
+
+def test_new_upload_features_in_references():
+    assert all(f in MMS_DATA['upload_feats'] for f in MAP_FEATS)
+    dandi = MMS_DATA['DANDI']['ephys']
+    assert all(f in dandi.columns for f in MMS_DATA['upload_feats'] if f != 'Rebound APs (number)')
+    visp = MMS_DATA['VISp_Viewer']['ephys']
+    for f in MAP_FEATS[:4]:
+        assert f in visp.columns and visp[f].notna().mean() > 0.9, f
+    assert 'Peak V (long square) (millivolts)' not in visp.columns  # renamed
+    # same units in both references
+    for f in MAP_FEATS[:4]:
+        ratio = dandi[f].median() / visp[f].median()
+        assert 0.5 < ratio < 2, (f, ratio)
+
+
+def test_map_feature_space():
+    assert utils.make_map_space('CTKE_M1', ['AP width (ms)']) is None
+    space = utils.make_map_space('DANDI', ['AP width (ms)', 'Sag ratio'])
+    X = np.array([[0.5, 0.1], [1.0, 0.2], [2.0, 0.3], [-1.0, 0.4]])  # a transported value can be <= 0
+    Z = space.fit(X[:3]).transform(X)
+    assert np.isfinite(Z).all() and np.abs(Z).max() <= space.clip
+    assert np.allclose(np.median(space._log(X[:3]), axis=0), space.scaler_.center_)  # robust, logged width
+    assert 'log10 of AP width (ms)' in space.describe()
+
+
+def test_full_ipfx_upload_places_well_in_map_space():
+    from sklearn.impute import KNNImputer
+    ephys, meta = MMS_DATA['DANDI']['ephys'], MMS_DATA['DANDI']['meta']
+    xy = meta[['umap X', 'umap Y']].to_numpy()
+    feats = [f for f in MMS_DATA['upload_feats'] if f in ephys.columns]
+    X_units = KNNImputer().fit_transform(ephys[feats])
+    space = utils.make_map_space('DANDI', feats).fit(X_units)
+    check = utils.placement_reliability(space.transform(X_units), xy, n_sample=1000)
+    assert check['neighbour_spread'] / check['random_pair'] < 0.15  # the app calls this "good"
