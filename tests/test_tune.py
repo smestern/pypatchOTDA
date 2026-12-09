@@ -9,6 +9,9 @@ matplotlib.use('Agg')  # non-interactive backend for CI
 import matplotlib.pyplot as plt
 import pytest
 
+# tuning runs take many minutes: skipped unless pytest is run with --runslow
+pytestmark = pytest.mark.slow
+
 
 
 
