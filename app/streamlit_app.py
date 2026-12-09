@@ -19,7 +19,7 @@ alt.data_transformers.disable_max_rows() #the DANDI reference has ~16k cells
 import time
 import zipfile
 from utils import MMS_DATA, USER_DATA, EXAMPLE_DATA_, REF_DATA_, SCHEME_TREES, \
-ref_label_schemes, ref_embedding_cols, ref_default_model, ref_trace_urls, nearest_reference, place_on_map, placement_reliability, make_map_space, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col,\
+ref_label_schemes, ref_embedding_cols, ref_match_features, all_match_features, ref_default_model, ref_trace_urls, nearest_reference, place_on_map, placement_reliability, make_map_space, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col,\
 HICLASS_METHOD, MODELS, CLASS_MODELS, suggest_feature_matches, duplicate_matches, mapped_rows, apply_feature_matches, stratified_subsample_idx
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -169,7 +169,7 @@ with st.sidebar:
 # Column matching for uploaded data: suggest a column for each reference feature, let the user fix it
 MATCH_MODES = {'Auto-suggest': 'auto', 'Exact names': 'exact', 'Manual': 'manual'}
 # typical value of each feature across all references, used to guess a unit scale from the data
-REF_MEDIANS = pd.concat([MMS_DATA[r]['ephys'].reindex(columns=MMS_DATA['upload_feats'])
+REF_MEDIANS = pd.concat([MMS_DATA[r]['ephys'].reindex(columns=all_match_features(REF_DATA_))
                          for r in REF_DATA_]).median().to_dict()
 feature_matches = None
 if uploaded_file is not None:
@@ -178,12 +178,13 @@ if uploaded_file is not None:
                           help='Auto-suggest: tolerant of case, punctuation, units, IPFX/Allen names and close '
                                'spellings. Exact names: identical names only. Manual: pick every column yourself. '
                                'You can edit the table in every mode.')
-    suggested = suggest_feature_matches(df.columns, MMS_DATA['upload_feats'], mode=MATCH_MODES[match_mode],
+    # each reference has its own feature list (e.g. DANDI: the DANDI map's features)
+    suggested = suggest_feature_matches(df.columns, ref_match_features(ref_data_name), mode=MATCH_MODES[match_mode],
                                         data=df, ref_medians=REF_MEDIANS)
     feature_matches = st.data_editor(
         suggested,
-        # a new file or mode re-seeds the table; edits otherwise persist across reruns
-        key=f"feat_match::{uploaded_file.name}::{uploaded_file.size}::{match_mode}",
+        # a new file, mode or reference re-seeds the table; edits otherwise persist across reruns
+        key=f"feat_match::{uploaded_file.name}::{uploaded_file.size}::{match_mode}::{ref_data_name}",
         hide_index=True,
         disabled=['reference_feature', 'method', 'confidence', 'scale_from'],
         column_config={

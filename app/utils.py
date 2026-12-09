@@ -21,6 +21,8 @@ from patchOTDA.utils import (
     SCHEME_TREES,
     ref_label_schemes,
     ref_embedding_cols,
+    ref_match_features,
+    all_match_features,
     ref_default_model,
     ref_trace_urls,
     nearest_reference,

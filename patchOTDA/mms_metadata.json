@@ -114,8 +114,37 @@
                     "AP upstroke (mV/ms)"
                 ],
                 "scaler": "robust",
-                "clip": 5
-            }
+                "clip": 5,
+                "features": [
+                    "Input resistance (M\u03a9)",
+                    "Membrane time constant (ms)",
+                    "Resting membrane potential (mV)",
+                    "Sag ratio",
+                    "AP threshold (mV)",
+                    "AP peak (mV)",
+                    "AP upstroke (mV/ms)",
+                    "AP width (ms)",
+                    "AP fast trough (mV)",
+                    "F I curve slope",
+                    "Latency (ms)"
+                ]
+            },
+            "match_feats": [
+                "AP amplitude (mV)",
+                "AP width (ms)",
+                "Input resistance (M\u03a9)",
+                "Resting membrane potential (mV)",
+                "Sag ratio",
+                "AP threshold (mV)",
+                "Upstroke/downstroke ratio (long square)",
+                "F I curve slope",
+                "Rheobase (pA)",
+                "AP peak (mV)",
+                "AP fast trough (mV)",
+                "AP upstroke (mV/ms)",
+                "Membrane time constant (ms)",
+                "Latency (ms)"
+            ]
         }
     }
 }

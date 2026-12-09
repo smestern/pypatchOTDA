@@ -96,6 +96,24 @@ def ref_embedding_cols(data):
     return None
 
 
+def ref_match_features(data):
+    """The reference features an upload is matched against for reference *data*.
+
+    ``ref_config[data]['match_feats']`` if set (e.g. DANDI: its own feature columns), otherwise
+    ``MMS_DATA['upload_feats']``.
+    """
+    feats = MMS_DATA.get('ref_config', {}).get(data, {}).get('match_feats')
+    return list(feats) if feats else list(MMS_DATA.get('upload_feats', []))
+
+
+def all_match_features(datasets):
+    """Every feature any of *datasets* matches uploads against, in first-seen order."""
+    out = []
+    for data in datasets:
+        out += [f for f in ref_match_features(data) if f not in out]
+    return out
+
+
 def ref_default_model(data, model_names):
     """Index in *model_names* of reference *data*'s preferred domain-adaptation model (else 0).
 
@@ -139,16 +157,25 @@ class MapFeatureSpace:
     Fit on the reference (in reference units, no missing values) and use the same transform for
     the query cells, so neighbour searches match the space the map was built in. Values to be
     logged are floored at 1e-6 first (transported values can be <= 0).
+
+    *features* names the columns of the X passed in; *use* (default: all) the ones the map was
+    built from, so cells are compared only on those (the others are dropped by the transform).
     """
 
-    def __init__(self, features, log10=(), scaler='robust', clip=None):
-        self.features = list(features)
+    def __init__(self, features, log10=(), scaler='robust', clip=None, use=None):
+        self.all_features = list(features)
+        used = [f for f in self.all_features if use is None or f in set(use)]
+        if not used:  # none of the map's features available: fall back to everything
+            used = list(self.all_features)
+        self.cols = [self.all_features.index(f) for f in used]
+        self.features = used
+        self.missing = [f for f in (use or ()) if f not in self.all_features]
         self.log_cols = [i for i, f in enumerate(self.features) if f in set(log10)]
         self.scaler = scaler
         self.clip = clip
 
     def _log(self, X):
-        X = np.array(X, dtype=float)
+        X = np.array(X, dtype=float)[:, self.cols]
         if self.log_cols:
             X[:, self.log_cols] = np.log10(np.clip(X[:, self.log_cols], 1e-6, None))
         return X
@@ -163,20 +190,25 @@ class MapFeatureSpace:
 
     def describe(self):
         logged = [self.features[i] for i in self.log_cols]
-        return ((f"log10 of {', '.join(logged)}; " if logged else '') +
-                f"{self.scaler} scaling" + (f", clipped to ±{self.clip}" if self.clip else ''))
+        subset = ''
+        if len(self.features) < len(self.all_features):
+            subset = f"{len(self.features)} of {len(self.all_features)} features, those the map was built from; "
+        missing = f"; map features you did not provide: {', '.join(self.missing)}" if self.missing else ''
+        return (subset + (f"log10 of {', '.join(logged)}; " if logged else '') +
+                f"{self.scaler} scaling" + (f", clipped to ±{self.clip}" if self.clip else '') + missing)
 
 
 def make_map_space(data, features):
     """An unfitted :class:`MapFeatureSpace` for reference *data*'s stored map, or None.
 
-    Configured with ``ref_config[data]['map_space']`` (``log10``, ``scaler``, ``clip``).
+    Configured with ``ref_config[data]['map_space']`` (``log10``, ``scaler``, ``clip``, and
+    ``features``: the features the map was built from, the only ones neighbours are found on).
     """
     cfg = MMS_DATA.get('ref_config', {}).get(data, {}).get('map_space')
     if not cfg:
         return None
     return MapFeatureSpace(features, log10=cfg.get('log10', ()), scaler=cfg.get('scaler', 'robust'),
-                           clip=cfg.get('clip'))
+                           clip=cfg.get('clip'), use=cfg.get('features'))
 
 
 def _medoids(points):

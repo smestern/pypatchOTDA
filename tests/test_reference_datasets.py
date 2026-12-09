@@ -179,3 +179,52 @@ def test_full_ipfx_upload_places_well_in_map_space():
     space = utils.make_map_space('DANDI', feats).fit(X_units)
     check = utils.placement_reliability(space.transform(X_units), xy, n_sample=1000)
     assert check['neighbour_spread'] / check['random_pair'] < 0.15  # the app calls this "good"
+
+
+DANDI_THRESHOLD_ALIASES = ['Threshold I (long square) (picoamps)', 'Threshold V (long square) (millivolts)']
+DANDI_MAP_FEATS = ['Input resistance (MΩ)', 'Membrane time constant (ms)', 'Resting membrane potential (mV)',
+                   'Sag ratio', 'AP threshold (mV)', 'AP peak (mV)', 'AP upstroke (mV/ms)', 'AP width (ms)',
+                   'AP fast trough (mV)', 'F I curve slope', 'Latency (ms)']
+
+
+def test_dandi_matches_its_own_features():
+    # uploads mapped onto DANDI are matched against DANDI's features (not the CTKE-shaped list),
+    # without the two Threshold columns that duplicate AP threshold / Rheobase
+    dandi = MMS_DATA['DANDI']['ephys']
+    feats = utils.ref_match_features('DANDI')
+    assert sorted(feats) == sorted(c for c in dandi.columns if c not in DANDI_THRESHOLD_ALIASES)
+    assert 'Rebound APs (number)' not in feats
+    assert utils.ref_match_features('CTKE_M1') == MMS_DATA['upload_feats']
+    every = utils.all_match_features(utils.REF_DATA_)
+    assert set(MMS_DATA['upload_feats']) <= set(every) and set(feats) <= set(every)
+
+
+def test_dandi_map_space_uses_map_features():
+    common = utils.ref_match_features('DANDI')
+    space = utils.make_map_space('DANDI', common)
+    assert space.features == [f for f in common if f in DANDI_MAP_FEATS]
+    assert sorted(space.features) == sorted(DANDI_MAP_FEATS) and space.missing == []
+    X = np.abs(np.random.default_rng(0).normal(1, 0.2, (20, len(common))))
+    assert space.fit(X).transform(X).shape == (20, len(DANDI_MAP_FEATS))
+    assert '11 of 14 features' in space.describe()
+    # a map feature the user lacks is reported; with none of them, every feature is used
+    part = utils.make_map_space('DANDI', [f for f in common if f != 'Latency (ms)'])
+    assert part.missing == ['Latency (ms)'] and 'Latency (ms)' in part.describe()
+    other = utils.MapFeatureSpace(['Rebound APs (number)'], use=DANDI_MAP_FEATS)
+    assert other.features == ['Rebound APs (number)']
+
+
+def test_map_features_place_better_than_all_features():
+    # measured on the reference itself: neighbours on the map's own features land closer to the
+    # true map position than neighbours on every matched feature
+    from sklearn.impute import KNNImputer
+    ephys, meta = MMS_DATA['DANDI']['ephys'], MMS_DATA['DANDI']['meta']
+    xy = meta[['umap X', 'umap Y']].to_numpy()
+    feats = utils.ref_match_features('DANDI')
+    X = KNNImputer().fit_transform(ephys[feats])
+    map_space = utils.make_map_space('DANDI', feats).fit(X)
+    cfg = MMS_DATA['ref_config']['DANDI']['map_space']
+    all_space = utils.MapFeatureSpace(feats, log10=cfg['log10'], scaler=cfg['scaler'], clip=cfg['clip']).fit(X)
+    on_map = utils.placement_reliability(map_space.transform(X), xy, n_sample=1000)
+    on_all = utils.placement_reliability(all_space.transform(X), xy, n_sample=1000)
+    assert on_map['placement_error'] < on_all['placement_error']
