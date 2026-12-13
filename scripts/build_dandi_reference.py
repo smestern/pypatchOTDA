@@ -130,7 +130,7 @@ def join_visp(df, meta, tol, ratio_max):
     copy_cols = ["VISp_T_1", "VISp_T_2", "VISp_T_3", "VISp_MET_1", "VISp_MET_2", "VISp_MET_3",
                  "VISp Viewer T type", "VISp Viewer MET type"]
     for col in copy_cols:
-        fill = UNK if col.startswith("VISp_") else np.nan
+        fill = UNK if col.startswith("VISp_") else None  # None, not NaN: a float column refuses the string ids
         meta[col] = fill
         vals = v_meta.loc[visp_ids, col].values
         if col.startswith("VISp_"):

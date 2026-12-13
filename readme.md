@@ -15,15 +15,15 @@ End users are encouraged to check out the streamlit app: https://patchotda.strea
 |---|---|---|
 | `CTKE_M1` | 1,231 | `VISp_T` |
 | `VISp_Viewer` | 4,260 | `VISp_T`, `VISp_MET` |
-| `DANDI` | 15,869 | `DANDI_cluster`, `DANDI_species`, `CTKE_T`, `VISp_T`, `VISp_MET` |
+| `DANDI` | 15,939 | `DANDI_cluster`, `DANDI_species`, `CTKE_T`, `VISp_T`, `VISp_MET` |
 | `Query1`–`Query3` | | none (example data to map) |
 
-`DANDI` is the intracellular-ephys map built by the intraSPCA DANDI explorer. It contains long-square IPFX features for cells from 52 DANDI archive dandisets.
+`DANDI` is the intracellular-ephys map built by the intraSPCA DANDI explorer. It contains long-square IPFX features for cells from 53 DANDI archive dandisets.
 - `DANDI_cluster` is the map's coarse cluster → fine cluster hierarchy.
 - `DANDI_species` is species → brain region → subregion.
 - `CTKE_T` and `VISp_T`/`VISp_MET` exist only for cells that also appear in `CTKE_M1` or `VISp_Viewer`:
   - **CTKE_M1:** 1,228 cells, joined on cell ID.
-  - **VISp_Viewer:** 3,610 cells from dandiset 000020. These are matched by a feature fingerprint, because the NWB files carry no specimen ID.
+  - **VISp_Viewer:** 3,656 cells from dandiset 000020. These are matched by a feature fingerprint, because the NWB files carry no specimen ID.
 
 When `DANDI` is the reference, the app trains only on cells that have a label in the chosen scheme. It plots results on the stored DANDI UMAP. Domain adaptation defaults to `No Transport - Baseline`, because the DANDI map usually needs no correction (`default_model` in `ref_config`).
 
