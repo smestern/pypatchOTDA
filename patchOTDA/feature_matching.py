@@ -235,6 +235,9 @@ def suggest_feature_matches(user_cols, ref_feats, mode='auto', data=None, ref_me
     data : pandas.DataFrame, optional
         The uploaded table. When given, columns with no numeric values are never suggested,
         and (with *ref_medians*) a scale is guessed from the data when names carry no units.
+        Not for exact names in a gigaseal atlas export (it has a ``feature_schema`` column):
+        those are already in reference units, and a guess from a few cells can corrupt them
+        (e.g. flip a sag ratio that really is negative).
     ref_medians : mapping, optional
         Typical (median) reference value for each feature, used for the data-based scale.
 
@@ -267,6 +270,7 @@ def suggest_feature_matches(user_cols, ref_feats, mode='auto', data=None, ref_me
                 continue
             chosen[feat] = (col, method, conf)
             used_cols.add(col)
+    gigaseal_export = data is not None and 'feature_schema' in data.columns
     rows = []
     for feat in ref_feats:
         col, method, conf = chosen.get(feat, (NONE, 'none', 0.0))
@@ -275,6 +279,8 @@ def suggest_feature_matches(user_cols, ref_feats, mode='auto', data=None, ref_me
             unit_scale = _unit_scale(col, feat)
             if unit_scale is not None:
                 scale, scale_from = unit_scale, ('units' if unit_scale != 1 else '')
+            elif gigaseal_export and method == 'exact':
+                pass  # already in reference units
             elif col in numeric and ref_medians is not None and feat in ref_medians:
                 scale = suggest_data_scale(numeric[col].median(), ref_medians[feat])
                 scale_from = 'data' if scale != 1 else ''

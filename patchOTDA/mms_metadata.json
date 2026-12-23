@@ -126,7 +126,6 @@
                     "AP upstroke (mV/ms)",
                     "AP width (ms)",
                     "AP fast trough (mV)",
-                    "F I curve slope",
                     "Latency (ms)"
                 ]
             },

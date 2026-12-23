@@ -184,7 +184,7 @@ def test_full_ipfx_upload_places_well_in_map_space():
 DANDI_THRESHOLD_ALIASES = ['Threshold I (long square) (picoamps)', 'Threshold V (long square) (millivolts)']
 DANDI_MAP_FEATS = ['Input resistance (MΩ)', 'Membrane time constant (ms)', 'Resting membrane potential (mV)',
                    'Sag ratio', 'AP threshold (mV)', 'AP peak (mV)', 'AP upstroke (mV/ms)', 'AP width (ms)',
-                   'AP fast trough (mV)', 'F I curve slope', 'Latency (ms)']
+                   'AP fast trough (mV)', 'Latency (ms)']
 
 
 def test_dandi_matches_its_own_features():
@@ -206,7 +206,7 @@ def test_dandi_map_space_uses_map_features():
     assert sorted(space.features) == sorted(DANDI_MAP_FEATS) and space.missing == []
     X = np.abs(np.random.default_rng(0).normal(1, 0.2, (20, len(common))))
     assert space.fit(X).transform(X).shape == (20, len(DANDI_MAP_FEATS))
-    assert '11 of 14 features' in space.describe()
+    assert '10 of 14 features' in space.describe()
     # a map feature the user lacks is reported; with none of them, every feature is used
     part = utils.make_map_space('DANDI', [f for f in common if f != 'Latency (ms)'])
     assert part.missing == ['Latency (ms)'] and 'Latency (ms)' in part.describe()

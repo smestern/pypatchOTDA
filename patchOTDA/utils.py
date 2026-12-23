@@ -15,6 +15,7 @@ from sklearn.impute import SimpleImputer, KNNImputer
 from sklearn.pipeline import Pipeline
 from sklearn.ensemble import RandomForestClassifier, IsolationForest
 from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
 from sklearn.svm import SVC
 from sklearn.neighbors import NearestNeighbors
 
@@ -434,9 +435,14 @@ if LocalClassifierPerNode is not None:
         'LocalClassifierPerLevel': LocalClassifierPerLevel,
     }
 
+# Domain adaptation learns how a whole dataset is shifted: with fewer cells than this the result is
+# unreliable. A model's own 'min_cells' is the fewest it can be fitted on at all (default 1).
+MIN_ADAPT_CELLS = 5
+
 MODELS = {
     'EMDLaplace (EMD based distance transport) - Unsupervised': {
         'model': ot.da.EMDLaplaceTransport,
+        'min_cells': 4,  # builds a graph of each cell's 3 nearest neighbours
         'params': {
             'reg_lap': (0., 10., 10.),
             'reg_src': (0., 10., 0.9),
@@ -584,6 +590,30 @@ def find_outlier_idxs(X, n_outliers=10):
     clf = IsolationForest(contamination=0.1)
     clf.fit(x)
     return np.where(clf.predict(x) == -1)[0]
+
+
+def few_cells_warning(model_name, n_cells):
+    """Text warning that *n_cells* is too few for domain adaptation model *model_name*, or None."""
+    if MODELS[model_name]['model'] is dummyTransporter or n_cells >= MIN_ADAPT_CELLS:
+        return None
+    text = (f"Domain adaptation needs at least {MIN_ADAPT_CELLS} cells to be reliable, and you uploaded {n_cells}. "
+            "Upload more cells, or choose 'No Transport - Baseline' to map them as they are.")
+    min_cells = MODELS[model_name].get('min_cells', 1)
+    if n_cells < min_cells:
+        text += f" The selected model cannot run with fewer than {min_cells}."
+    return text
+
+
+def split_query(Xs, Ys, test_size, random_state=None):
+    """``train_test_split`` for the user's cells, which can be too few to split.
+
+    Returns ``(Xs_train, Xs_test, Ys_train, Ys_test)``. When the training half would have fewer than
+    ``MIN_ADAPT_CELLS`` cells, both halves hold every cell, so domain adaptation is fitted on all of
+    them. The user's cells have no labels to score, so this does not bias any reported accuracy.
+    """
+    if len(Xs) - np.ceil(len(Xs) * test_size) < MIN_ADAPT_CELLS:
+        return Xs, Xs, Ys, Ys
+    return train_test_split(Xs, Ys, test_size=test_size, random_state=random_state)
 
 
 def stratified_subsample_idx(y, max_n, random_state=None):

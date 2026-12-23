@@ -15,7 +15,7 @@ End users are encouraged to check out the streamlit app: https://patchotda.strea
 |---|---|---|
 | `CTKE_M1` | 1,231 | `VISp_T` |
 | `VISp_Viewer` | 4,260 | `VISp_T`, `VISp_MET` |
-| `DANDI` | 15,939 | `DANDI_cluster`, `DANDI_species`, `CTKE_T`, `VISp_T`, `VISp_MET` |
+| `DANDI` | 15,979 | `DANDI_cluster`, `DANDI_species`, `CTKE_T`, `VISp_T`, `VISp_MET` |
 | `Query1`–`Query3` | | none (example data to map) |
 
 `DANDI` is the intracellular-ephys map built by the intraSPCA DANDI explorer. It contains long-square IPFX features for cells from 53 DANDI archive dandisets.
@@ -53,6 +53,18 @@ The image locations are in `ref_config.DANDI.traces`. The build script copies th
 python scripts/build_dandi_reference.py path/to/intraSPCA_DANDI_explorer/all_new.csv
 ```
 
+
+### Checking the DANDI round trip
+
+[`scripts/check_atlas_roundtrip.py`](scripts/check_atlas_roundtrip.py) checks that atlas cells map back onto themselves. It re-extracts a sample of cells from their NWB files with [gigaseal](https://github.com/smestern/gigaseal), exports them for patchOTDA, and compares the features and the nearest reference cell with the atlas. It needs gigaseal, ipfx and a local copy of the dandisets:
+
+```
+python scripts/check_atlas_roundtrip.py --cache path/to/dandisets --atlas-csv path/to/intraSPCA_DANDI_explorer/all_new.csv
+```
+
+Cells reported as `sweep choice` are ones where the atlas leaves out bad sweeps that gigaseal uses by default. They match once gigaseal is given the atlas's sweeps.
+
+After rebuilding the DANDI reference, run it again with `--write-fixture tests/test_data/gigaseal_atlas_export.csv`. `tests/test_atlas_roundtrip.py` uploads that saved export to the app, so it needs neither gigaseal nor the dandisets.
 
 ## Quickstart
 

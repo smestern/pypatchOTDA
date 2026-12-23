@@ -20,7 +20,7 @@ import time
 import zipfile
 from utils import MMS_DATA, USER_DATA, EXAMPLE_DATA_, REF_DATA_, SCHEME_TREES, \
 ref_label_schemes, ref_embedding_cols, ref_match_features, all_match_features, ref_default_model, ref_trace_urls, nearest_reference, place_on_map, placement_reliability, make_map_space, filter_MMS, param_grid_from_dict, select_by_col, not_select_by_col,\
-HICLASS_METHOD, MODELS, CLASS_MODELS, suggest_feature_matches, duplicate_matches, mapped_rows, apply_feature_matches, stratified_subsample_idx
+HICLASS_METHOD, MODELS, CLASS_MODELS, suggest_feature_matches, duplicate_matches, mapped_rows, apply_feature_matches, stratified_subsample_idx, split_query, few_cells_warning
 import os
 from concurrent.futures import ThreadPoolExecutor
 import requests
@@ -214,6 +214,10 @@ if uploaded_file is not None:
     if unmatched:
         st.warning(f"Not matched (left out of the analysis): {', '.join(unmatched)}")
 
+    few_cells = few_cells_warning(model, len(df))
+    if few_cells:
+        st.warning(few_cells)
+
     # compare medians to catch unit mismatches (e.g. seconds vs ms)
     if len(matched):
         ref_ephys = MMS_DATA[ref_data_name]['ephys']
@@ -405,6 +409,10 @@ if run_model:
                 status.update(label='Fix the column matching first', state='error')
                 st.error("A column is matched to more than one reference feature. Fix the matching table and rerun.")
                 st.stop()
+            if len(df) < MODELS[model].get('min_cells', 1):
+                status.update(label='Too few cells for this model', state='error')
+                st.error(few_cells)
+                st.stop()
             df_ephys, df_meta = apply_feature_matches(df, feature_matches)
             if df_ephys.shape[1] == 0:
                 status.update(label='No features matched', state='error')
@@ -464,8 +472,8 @@ if run_model:
         Ys = np.full(Xs.shape[0], -1)
             
         
-        Xs_train, Xs_test, Ys_train, Ys_test = train_test_split(Xs, Ys, test_size=(100-parameter_split_size)/100, 
-                                                                random_state=parameter_random_state)
+        Xs_train, Xs_test, Ys_train, Ys_test = split_query(Xs, Ys, test_size=(100-parameter_split_size)/100,
+                                                           random_state=parameter_random_state)
         Xt_train, Xt_test, Yt_train, Yt_test = train_test_split(Xt, Yt, test_size=(100-parameter_split_size)/100, random_state=parameter_random_state)
         if parameter_scale_seperate:
             Xs_train = USER_DATA[dataset_selected]['pipeline'].fit_transform(Xs_train)

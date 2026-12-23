@@ -38,6 +38,8 @@ from patchOTDA.utils import (
     param_grid_from_dict,
     find_outlier_idxs,
     stratified_subsample_idx,
+    split_query,
+    few_cells_warning,
     suggest_feature_matches,
     duplicate_matches,
     mapped_rows,

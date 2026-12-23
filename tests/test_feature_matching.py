@@ -193,3 +193,18 @@ def test_generic_map_aliases_do_not_match_inside_other_names():
     m = _as_dict(suggest_feature_matches(['tau_slow_component', 'trough_to_peak_time'],
                                          ['Membrane time constant (ms)', 'AP fast trough (mV)', 'AP peak (mV)']))
     assert set(m.values()) == {'None'}
+
+
+def test_gigaseal_export_is_not_rescaled():
+    # a one-cell export whose sag ratio really is negative: its units are known, so nothing to guess
+    ref_medians = {'Sag ratio': 0.1, 'F I curve slope': 0.1, 'AP width (ms)': 0.8}
+    df = pd.DataFrame({'Sag ratio': [-0.05], 'F I curve slope': [1e-5], 'feature_schema': ['atlas_v1']})
+    m = suggest_feature_matches(df.columns, REF_FEATS, data=df, ref_medians=ref_medians)
+    assert (m['scale'] == 1).all() and (m['scale_from'] == '').all()
+    # without the gigaseal marker the guess stays
+    m = suggest_feature_matches(['Sag ratio'], REF_FEATS, data=df[['Sag ratio']], ref_medians=ref_medians)
+    assert m.set_index('reference_feature').loc['Sag ratio', 'scale'] == -1
+    # gigaseal's raw results have the marker too, but ipfx names and units: still guessed
+    raw = pd.DataFrame({'spike_width': [0.0008], 'feature_schema': ['atlas_v1']})
+    m = suggest_feature_matches(raw.columns, REF_FEATS, data=raw, ref_medians=ref_medians)
+    assert m.set_index('reference_feature').loc['AP width (ms)', 'scale'] == 1000
