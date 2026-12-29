@@ -7,6 +7,8 @@ patchOTDA is a small python package that wraps several optimal transport based d
  
 End users are encouraged to check out the streamlit app: https://patchotda.streamlit.app/. This app allows you to integrate your dataset with a reference dataset from the Allen Institute. The app's source lives in the [`app/`](app/) folder of this repo.
 
+To place raw ABF/NWB recordings on the DANDI map without domain adaptation, use [gigaseal](https://github.com/smestern/gigaseal), which is the supported route for that.
+
 ### Reference datasets
 
 `patchOTDA.datasets.MMS_DATA` bundles these datasets:

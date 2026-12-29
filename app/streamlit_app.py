@@ -38,6 +38,10 @@ SCALERS = {'Standard Scaler': StandardScaler, 'MinMax Scaler': MinMaxScaler, 'RO
 # Page title
 st.set_page_config(page_title='PATCHOTDA: Map My Spikes Challenge 2024', page_icon='')
 st.title('PATCHOTDA: Map My Spikes Challenge 2024')
+st.info('Starting from raw ABF or NWB recordings and want to see them on the DANDI map? '
+        'Use [gigaseal](https://github.com/smestern/gigaseal), the supported route: it extracts the features and '
+        'places your cells in one step. Use this app to correct for differences between datasets '
+        '(domain adaptation) or to transfer cell type labels.')
 
 
 with st.expander('About this app'):
